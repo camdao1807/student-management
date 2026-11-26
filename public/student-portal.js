@@ -83,7 +83,8 @@
 const API = '';
 
 // Học kỳ đang dùng cho Trang chủ / Đăng ký / TKB / Chuyên cần. Đổi số này khi sang học kỳ mới.
-const TERM_ID = 1;
+const TERM_ID = 2;
+const TERM_NAME = 'HK1 năm học 2026-2027'; // tên hiển thị, đổi cùng TERM_ID
 
 // Đơn giá học phí mỗi tín chỉ (VNĐ) và tổng tín chỉ toàn khóa. Sửa cho đúng quy định của trường.
 const TUITION_PER_CREDIT = 400000;
@@ -404,7 +405,7 @@ async function loadNotices() {
     else if (a.absentRate >= 10) list.push({ type: 'info', title: 'Lưu ý chuyên cần: ' + a.subject, text: `Bạn đã vắng ${a.absent}/${a.total} buổi (${a.absentRate}%).`, href: '#attendance' });
   });
   if (!tt || !tt.length) {
-    list.push({ type: 'info', title: 'Chưa đăng ký học phần', text: `Bạn chưa đăng ký lớp nào ở học kỳ ${tid()}.`, href: '#register' });
+    list.push({ type: 'info', title: 'Chưa đăng ký học phần', text: `Bạn chưa đăng ký lớp nào ở ${TERM_NAME}.`, href: '#register' });
   } else {
     const cr = tt.reduce((s, c) => s + (c.subject?.credits || 0), 0);
     list.push({ type: 'ok', title: `Đã đăng ký ${tt.length} lớp · ${cr} tín chỉ`, text: `Học phí tạm tính: ${money(cr * TUITION_PER_CREDIT)}.`, href: '#tuition' });
@@ -464,7 +465,7 @@ const views = {
       <div class="banner">
         <h2>Chào ${esc(s.fullName)} 👋</h2>
         <p>Chúc bạn một ngày học tập hiệu quả</p>
-        <span class="chip">Học kỳ hiện tại: ${esc(tid())}</span>
+        <span class="chip">Học kỳ hiện tại: ${esc(TERM_NAME)}</span>
       </div>
 
       <div class="quick">

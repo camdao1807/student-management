@@ -13,7 +13,7 @@ import { Term } from './entities/term.entity';
 import { Enrollment } from './entities/enrollment.entity';
 import { Grade } from './entities/grade.entity';
 import { Attendance } from './entities/attendance.entity';
-import { AttendanceSession } from './entities/attendance-session.entity'; // <-- THÊM
+import { AttendanceSession } from './entities/attendance-session.entity';
 import { AdvisorsModule } from './modules/advisors/advisors.module';
 import { StudentStatusModule } from './modules/student-status/student-status.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -24,11 +24,8 @@ import { StudentPortalModule } from './modules/student-portal/student-portal.mod
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
-<<<<<<< HEAD
-import { AttendanceModule } from './modules/attendance/attendance.module'; // <-- THÊM
-=======
+import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
->>>>>>> d5d2c40f4c31b9d8699685c37112409aafb39a68
 
 @Module({
   imports: [
@@ -52,8 +49,9 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
         Enrollment,
         Grade,
         Attendance,
-        AttendanceSession, // <-- THÊM
+        AttendanceSession,
       ],
+      autoLoadEntities: true, // tự nạp entity khai báo trong forFeature của các module
       synchronize: false,
     }),
     StudentsModule,
@@ -67,7 +65,8 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
     AuthModule,
     UsersModule,
     AccountsModule,
-    AttendanceModule, // <-- THÊM
+    AttendanceModule,
+    AnnouncementsModule,
   ],
 })
 export class AppModule {}
