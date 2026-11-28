@@ -118,13 +118,15 @@ export class StudentPortalService {
 
     const sections = await this.sectionRepo.find({
       where,
-      relations: { subject: true },
+      relations: { subject: true, employee: true },
       order: { dayOfWeek: 'ASC', startPeriod: 'ASC' },
     });
 
     return Promise.all(
       sections.map(async (s) => ({
         ...s,
+        // chỉ trả tên giảng viên, không lộ email
+        employee: s.employee ? { fullName: s.employee.fullName } : null,
         enrolledCount: await this.enrollRepo.count({
           where: { sectionId: s.id, status: EnrollmentStatus.ENROLLED },
         }),

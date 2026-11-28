@@ -25,7 +25,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
-import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';0
 
 @Module({
   imports: [

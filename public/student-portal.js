@@ -418,7 +418,8 @@ async function loadNotices() {
 }
 
 function updateBell() {
-  const n = notices.filter((x) => x.type !== 'ok').length + annUnread;
+  // Chỉ đếm thông báo của trường chưa đọc. Nhắc việc cá nhân vẫn hiện trong danh sách nhưng không tính vào số.
+  const n = annUnread;
   const dot = $('bellCount'), badge = $('navNoticeCount');
   dot.textContent = n; dot.hidden = !n;
   badge.textContent = n; badge.hidden = !n;
@@ -580,6 +581,7 @@ const views = {
       return [
         `<b>${esc(c.sectionCode)}</b>`,
         `${esc(c.subject?.subjectName)}<span class="sub">${esc(c.subject?.subjectCode)} · ${esc(c.subject?.credits)} tín chỉ · ${c.subject?.majorName ? esc(c.subject.majorName) : 'Môn chung'}</span>`,
+        esc(c.employee?.fullName || 'Chưa phân công'),
         `${dayName(c.dayOfWeek)}<span class="sub">${periods(c)}</span>`,
         esc(c.room),
         `<div class="cap"><div class="track"><i class="${barCls}" style="width:${pct}%"></i></div><span>${esc(c.enrolledCount)}/${esc(c.maxStudents)}</span></div>`,
@@ -588,7 +590,7 @@ const views = {
     });
     const major = prof.class?.majorName;
     const note = `<div class="sub" style="margin:-6px 0 12px">Hiển thị các lớp thuộc ngành ${major ? '<b>' + esc(major) + '</b>' : 'của bạn'} và các môn chung.</div>`;
-    return stats + `<div class="sec-title"><h3>Lớp học phần đang mở</h3></div>` + note + table(['Mã lớp', 'Môn học', 'Lịch học', 'Phòng', 'Sĩ số', ''], rows);
+    return stats + `<div class="sec-title"><h3>Lớp học phần đang mở</h3></div>` + note + table(['Mã lớp', 'Môn học', 'Giảng viên', 'Lịch học', 'Phòng', 'Sĩ số', ''], rows);
   },
 
   async timetable() {
