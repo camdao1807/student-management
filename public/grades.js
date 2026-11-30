@@ -65,7 +65,7 @@ async function load() {
         <td>${cell(r, 'attendance', r.isLocked)}</td><td>${cell(r, 'assignment', r.isLocked)}</td><td>${cell(r, 'midterm', r.isLocked)}</td>
         <td class="c-elig">${eligTag(r.banned)}</td><td>${cell(r, 'finalExam', r.isLocked, r.banned)}</td>
         <td class="c-total"><b>${r.total10 === null ? '—' : r.total10.toFixed(1)}</b></td><td class="c-letter">${letterTag(r.letter)}</td></tr>`).join('')
-      : '<tr><td colspan="11" class="empty">Bảng điểm chưa có sinh viên. Bấm “Thêm lớp vào bảng điểm” để bắt đầu.</td></tr>';
+      : '<tr><td colspan="11" class="empty">Lớp học phần này chưa có sinh viên đăng ký.</td></tr>';
     const pages = Math.max(1, Math.ceil(d.total / state.limit));
     $('info').textContent = `Hiển thị ${d.items.length} / ${d.total} sinh viên`;
     $('pages').innerHTML = Array.from({ length: pages }, (_, i) => `<button class="sm ${i + 1 === state.page ? 'on' : ''}" data-p="${i + 1}">${i + 1}</button>`).join('');

@@ -9,6 +9,13 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Giảng viên (role 'advisor') chỉ xem: lớp mình làm CVHT + bảng điểm tổng hợp, không tạo / sửa / xóa / chuyển lớp
+const ME = (typeof Auth !== 'undefined' && Auth.user()) || null;
+const IS_LECTURER = !!ME && ME.role === 'advisor';
+const advisorOf = (classId) => (IS_LECTURER
+  ? { name: ME.fullName || ME.full_name || ME.username || '', code: ME.refCode || '' }
+  : advisorsMap.get(String(classId)));
+
 async function api(url, method = 'GET', body) {
   const res = await fetch(url, {
     method,
@@ -46,7 +53,7 @@ async function loadAdvisors() {
 
 // ===== Danh sách lớp =====
 async function loadClasses() {
-  classes = await api(API);
+  classes = await api(IS_LECTURER ? `${API}?scope=advisor` : API);
   renderStats();
   renderYearOptions();
   renderClasses();
@@ -78,7 +85,7 @@ function renderClasses() {
 
   const shown = classes.filter((c) => {
     const text = `${c.classCode} ${c.className} ${Catalog.canonical(c.majorName)}`.toLowerCase();
-    const adv = advisorsMap.get(String(c.id));
+    const adv = advisorOf(c.id);
     const advText = adv ? `${adv.name} ${adv.code}`.toLowerCase() : '';
     const okKw = !kw || text.includes(kw);
     const okAdv = !advKw || advText.includes(advKw);
@@ -89,7 +96,7 @@ function renderClasses() {
 
   $('classBody').innerHTML = shown.length
     ? shown.map((c, i) => {
-      const adv = advisorsMap.get(String(c.id));
+      const adv = advisorOf(c.id);
       return `
       <tr data-id="${c.id}" class="${c.id === selectedId ? 'selected' : ''}">
         <td>${String(i + 1).padStart(2, '0')}</td>
@@ -102,13 +109,17 @@ function renderClasses() {
         <td><span class="status-pill ${c.isActive ? 'status-studying' : 'status-no_status'}">${c.isActive ? 'Hoạt động' : 'Đã tắt'}</span></td>
         <td>
           <div class="cell-actions">
-            <button type="button" class="sm" data-act="edit" data-id="${c.id}">Sửa</button>
-            <button type="button" class="sm danger" data-act="delete" data-id="${c.id}">Xóa</button>
+            ${IS_LECTURER
+    ? `<button type="button" class="sm" data-act="grades" data-id="${c.id}">Xem điểm</button>`
+    : `<button type="button" class="sm" data-act="edit" data-id="${c.id}">Sửa</button>
+            <button type="button" class="sm danger" data-act="delete" data-id="${c.id}">Xóa</button>`}
           </div>
         </td>
       </tr>`;
     }).join('')
-    : '<tr><td colspan="9" class="empty-report">Không có lớp nào phù hợp. Chọn "Thêm lớp" để tạo lớp mới.</td></tr>';
+    : `<tr><td colspan="9" class="empty-report">${IS_LECTURER
+      ? 'Bạn chưa được phân công làm cố vấn học tập lớp nào.'
+      : 'Không có lớp nào phù hợp. Chọn "Thêm lớp" để tạo lớp mới.'}</td></tr>`;
 
   $('tableFoot').textContent = `Hiển thị ${shown.length} trong tổng số ${classes.length} lớp`;
 }
@@ -122,8 +133,9 @@ $('classBody').addEventListener('click', async (e) => {
   const row = e.target.closest('tr[data-id]');
   if (btn) {
     const id = btn.dataset.id;
-    if (btn.dataset.act === 'edit') openDialog(classes.find((c) => c.id === id));
-    if (btn.dataset.act === 'delete') await deleteClass(id);
+    if (btn.dataset.act === 'grades') await selectClass(id);
+    if (!IS_LECTURER && btn.dataset.act === 'edit') openDialog(classes.find((c) => c.id === id));
+    if (!IS_LECTURER && btn.dataset.act === 'delete') await deleteClass(id);
   } else if (row) {
     await selectClass(row.dataset.id);
   }
@@ -195,11 +207,72 @@ form.addEventListener('submit', async (e) => {
   } catch (err) { $('formError').textContent = err.message; }
 });
 
+// ===== Bảng điểm tổng hợp (chỉ đọc, dành cho CVHT) =====
+const fmt = (n) => (n === null || n === undefined ? '—' : Number(n).toFixed(2));
+
+async function loadGradeSummary() {
+  $('gradeBody').innerHTML = '<tr><td colspan="8" class="empty-report">Đang tải...</td></tr>';
+  $('gradeStats').textContent = '';
+  try {
+    renderGradeSummary(await api(`${API}/${selectedId}/grades`));
+  } catch (err) {
+    $('gradeBody').innerHTML = `<tr><td colspan="8" class="empty-report">${esc(err.message)}</td></tr>`;
+  }
+}
+
+function subjectTable(s) {
+  if (!s.subjects.length) return '<span class="muted">Chưa có điểm học phần nào.</span>';
+  return `<table class="gr-sub"><thead><tr><th>Học kỳ</th><th>Học phần</th><th>Tín chỉ</th><th>Điểm (10)</th><th>Điểm chữ</th></tr></thead><tbody>${
+    s.subjects.map((x) => `<tr><td>${esc(x.term)}</td><td>${esc(x.subjectCode)} - ${esc(x.subjectName)}</td><td>${x.credits}</td><td>${x.total10 === null ? '—' : Number(x.total10).toFixed(1)}</td><td>${x.letter ? esc(x.letter) : '—'}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+function renderGradeSummary(d) {
+  const sm = d.summary;
+  $('gradeStats').textContent = `${sm.total} sinh viên • GPA trung bình lớp: ${fmt(sm.avgGpa4)} • ${sm.warned} sinh viên cần lưu ý`;
+  $('gradeBody').innerHTML = d.students.length
+    ? d.students.map((s, i) => `
+      <tr class="gr-row" data-sid="${s.studentId}">
+        <td>${String(i + 1).padStart(2, '0')}</td>
+        <td><span class="code">${esc(s.studentCode)}</span></td>
+        <td>${esc(s.fullName)}</td>
+        <td><strong>${fmt(s.gpa4)}</strong></td>
+        <td>${fmt(s.avg10)}</td>
+        <td>${s.creditsEarned} / ${s.creditsGraded}</td>
+        <td>${s.failedCount}</td>
+        <td>${s.warnings.length ? s.warnings.map((w) => `<span class="tag-warn">${esc(w)}</span>`).join('') : '<span class="tag-ok">Bình thường</span>'}</td>
+      </tr>
+      <tr class="gr-detail" data-for="${s.studentId}" hidden><td colspan="8">${subjectTable(s)}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="empty-report">Lớp chưa có sinh viên.</td></tr>';
+}
+
+$('gradeBody').addEventListener('click', (e) => {
+  const row = e.target.closest('tr.gr-row');
+  if (!row) return;
+  const detail = $('gradeBody').querySelector(`tr.gr-detail[data-for="${row.dataset.sid}"]`);
+  if (detail) detail.hidden = !detail.hidden;
+});
+
+function setupLecturerView() {
+  ['btnSeed', 'btnAdd'].forEach((id) => { if ($(id)) $(id).style.display = 'none'; });
+  const warn = document.querySelector('.metric-warn');
+  if (warn) warn.style.display = 'none';
+  $('pageDesc').textContent = 'Các lớp bạn làm cố vấn học tập. Bạn chỉ được xem điểm tổng hợp, không thể sửa hoặc xóa.';
+  $('detailEmpty').textContent = 'Bấm vào một lớp để xem điểm tổng hợp các học phần của sinh viên trong lớp.';
+}
+
 // ===== Phân lớp =====
 async function selectClass(id) {
   selectedId = id;
   const c = classes.find((x) => x.id === id);
   $('detailEmpty').hidden = true;
+  if (IS_LECTURER) {
+    $('studentPanel').hidden = true;
+    $('gradePanel').hidden = false;
+    $('gradeTitle').textContent = `Điểm tổng hợp: ${c.classCode} - ${c.className}`;
+    await Promise.all([loadClasses(), loadGradeSummary()]);
+    return;
+  }
   $('studentPanel').hidden = false;
   $('panelTitle').textContent = `Phân lớp: ${c.classCode} - ${c.className}`;
   $('searchBox').value = '';
@@ -296,6 +369,7 @@ $('btnSeed').addEventListener('click', async () => {
 });
 
 (async function init() {
-  advisorsMap = await loadAdvisors();
+  if (IS_LECTURER) setupLecturerView();
+  advisorsMap = IS_LECTURER ? new Map() : await loadAdvisors();
   await loadClasses();
 })();

@@ -1,14 +1,11 @@
-import {
-  Controller,
-  Get,
-  Query,
-  Res,
-} from '@nestjs/common';
+import { Controller, Get, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { DashboardExportQueryDto } from './dto/dashboard-export-query.dto';
 import { DashboardReportQueryDto } from './dto/dashboard-report-query.dto';
 import { DashboardService } from './dashboard.service';
+import { StaffOrLecturer } from '../scope/staff-or-lecturer.decorator';
 
+@StaffOrLecturer()
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}

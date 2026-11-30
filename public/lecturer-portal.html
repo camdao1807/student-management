@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trang chủ - Cổng giảng viên</title>
+<link rel="stylesheet" href="layout.css"><link rel="stylesheet" href="lecturer-portal.css"></head>
+<body><div class="layout">
+<aside class="sidebar">
+  <div class="brand"><div class="logo">GV</div><div><div class="brand-name">Cổng giảng viên</div><div class="brand-sub">Dành cho giảng viên</div></div></div>
+  <a class="nav-item active" href="lecturer-portal.html"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10H3z"/></svg><span>Trang chủ</span></a>
+  <div class="nav-title">GIẢNG DẠY</div>
+  <a class="nav-item" href="attendance.html"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg><span>Điểm danh lớp học phần</span></a>
+  <a class="nav-item" href="grades.html"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Nhập điểm</span></a>
+  <div class="nav-title">LỚP PHỤ TRÁCH</div>
+  <a class="nav-item" href="student.html"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M17 11l2 2 4-4"/></svg><span>Sinh viên phụ trách</span></a>
+  <a class="nav-item" href="student-status.html"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Trạng thái học vụ</span></a>
+  <div class="nav-title">TÀI KHOẢN</div>
+  <a class="nav-item" href="user.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Tài khoản của tôi</span></a>
+  <div class="side-user"><div class="avatar" id="sideAva">GV</div><div><b id="sideName">—</b><span id="sideCode"></span></div></div>
+</aside>
+<div class="content">
+  <div class="topbar"><div class="crumb">Cổng giảng viên / <b>Trang chủ</b></div><div class="user-area" id="userArea"></div></div>
+  <section class="lp-hero"><h1 id="pHello">Chào thầy/cô 👋</h1><p>Chúc thầy/cô một ngày giảng dạy hiệu quả</p><span class="lp-pill" id="pTerm">Học kỳ hiện tại: —</span></section>
+  <div class="lp-quick">
+    <a class="lp-card" href="attendance.html" style="--c:#2563eb"><span class="lp-ico"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg></span><div><small>Thực hiện</small><b>Điểm danh</b><span>Điểm danh lớp học phần</span></div></a>
+    <a class="lp-card" href="grades.html" style="--c:#7c3aed"><span class="lp-ico"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div><small>Thực hiện</small><b>Nhập điểm</b><span>Điểm thành phần, khóa sổ</span></div></a>
+    <a class="lp-card" href="student.html" style="--c:#0891b2"><span class="lp-ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M17 11l2 2 4-4"/></svg></span><div><small>Quản lý</small><b>Sinh viên phụ trách</b><span>Lớp CVHT và lớp học phần</span></div></a>
+    <a class="lp-card" href="student-status.html" style="--c:#d97706"><span class="lp-ico"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><div><small>Theo dõi</small><b>Trạng thái học vụ</b><span>Bảo lưu, thôi học, tốt nghiệp</span></div></a>
+    <a class="lp-card" href="user.html" style="--c:#16a34a"><span class="lp-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></span><div><small>Tra cứu</small><b>Tài khoản của tôi</b><span>Thông tin, đổi mật khẩu</span></div></a>
+  </div>
+  <div class="lp-stats">
+    <div class="lp-stat"><h3>Lớp học phần học kỳ này</h3><strong id="cSections">—</strong><span id="cSectionsSub">lớp đang giảng dạy</span></div>
+    <div class="lp-stat"><h3>Lớp hành chính (CVHT)</h3><strong id="cClasses">—</strong><span id="cClassesSub">lớp đang phụ trách</span></div>
+    <div class="lp-stat"><h3>Sinh viên lớp CVHT</h3><strong id="cStudents">—</strong><span id="cStudentsSub">sinh viên</span></div>
+  </div>
+  <div class="lp-panel"><h2>Lớp học phần đang giảng dạy</h2><div class="lp-scroll"><table><thead><tr><th>Mã lớp HP</th><th>Môn học</th><th>Lịch học</th><th>Phòng</th><th>Sĩ số</th></tr></thead><tbody id="tSections"></tbody></table></div></div>
+  <div class="lp-panel"><h2>Lớp hành chính phụ trách (cố vấn học tập)</h2><div class="lp-scroll"><table><thead><tr><th>Mã lớp</th><th>Tên lớp</th><th>Ngành</th><th>Khóa</th><th>Sĩ số</th></tr></thead><tbody id="tClasses"></tbody></table></div></div>
+  <div class="lp-panel"><h2>Lịch dạy thay sắp tới</h2><div id="tSubs"></div></div>
+</div></div>
+<script src="/auth.js"></script>
+<script>Auth.require(['advisor', 'admin']);</script>
+<script src="lecturer-portal.js"></script>
+</body></html>
