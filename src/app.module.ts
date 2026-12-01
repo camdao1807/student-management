@@ -1,3 +1,4 @@
+import { ScopeModule } from './modules/scope/scope.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { StudentsModule } from './modules/students/students.module';
@@ -28,6 +29,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { SubstitutesModule } from './modules/substitutes/substitutes.module';
 import { CourseTeachingsModule } from './modules/course-teachings/course-teachings.module';
+import { LecturerPortalModule } from './modules/lecturer-portal/lecturer-portal.module';
 @Module({
   imports: [
     TypeOrmModule.forRoot({
@@ -70,8 +72,10 @@ import { CourseTeachingsModule } from './modules/course-teachings/course-teachin
     AnnouncementsModule,
     SubstitutesModule,
     CourseTeachingsModule,
-    AttendanceModule,   // <-- THÊM
+    AttendanceModule, // <-- THÊM
     AnnouncementsModule, // <-- THÊM
+    ScopeModule,
+    LecturerPortalModule,
   ],
 })
 export class AppModule {}

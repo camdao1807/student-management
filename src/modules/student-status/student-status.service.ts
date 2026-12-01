@@ -1,41 +1,65 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import * as ExcelJS from 'exceljs';
 import { BulkChangeStatusDto } from './dto/bulk-change-status.dto';
 import { ChangeStatusDto } from './dto/change-status.dto';
 import { QueryStatusDto } from './dto/query-status.dto';
+import { CurrentScopeService } from '../scope/current-scope.service';
 import { REASON_REQUIRED, STATUS_LABEL, STATUSES, StudentStatus, TRANSITIONS } from './student-status.constants';
 
 @Injectable()
 export class StudentStatusService {
-  constructor(private readonly ds: DataSource) {}
+  constructor(private readonly ds: DataSource, private readonly cur: CurrentScopeService) {}
+
+  // Giảng viên: xem trạng thái sinh viên trong phạm vi mình phụ trách; chỉ được đổi trạng thái sinh viên lớp mình làm CVHT.
+  private async scopeSql() {
+    return this.cur.studentCond(await this.cur.info(), 's');
+  }
+
+  private async assertRead(studentId: number) {
+    const info = await this.cur.info();
+    if (!info.all && !info.studentIds.includes(Number(studentId))) throw new ForbiddenException('Bạn chỉ được xem sinh viên thuộc lớp mình phụ trách');
+  }
+
+  private async assertWrite(ids: number[]) {
+    const info = await this.cur.info();
+    if (info.all || !ids.length) return;
+    const rows = await this.ds.query(`SELECT id, class_id FROM students WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    if (rows.some((r: any) => !info.advisorClassIds.includes(Number(r.class_id))))
+      throw new ForbiddenException('Bạn chỉ được đổi trạng thái sinh viên thuộc lớp mình làm cố vấn học tập');
+  }
 
   meta() {
     return { statuses: STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), transitions: TRANSITIONS, reasonRequired: REASON_REQUIRED };
   }
 
   async classes() {
-    return this.ds.query(`SELECT id, class_code AS code, class_name AS name FROM student_classes ORDER BY class_code`);
+    const info = await this.cur.info();
+    const w = info.all ? '' : ` WHERE id IN (${this.cur.lit(info.classIds)})`;
+    return this.ds.query(`SELECT id, class_code AS code, class_name AS name FROM student_classes${w} ORDER BY class_code`);
   }
 
   /** Thống kê số SV theo trạng thái hiện tại. */
   async stats() {
+    const sc = await this.scopeSql();
+    const sa = sc ? ` AND ${sc}` : '';
     const rows = await this.ds.query(
       `SELECT cs.status, COUNT(*) AS total
        FROM students s JOIN v_student_current_status cs ON cs.student_id = s.id
-       WHERE s.deleted_at IS NULL GROUP BY cs.status`);
+       WHERE s.deleted_at IS NULL${sa} GROUP BY cs.status`);
     const out: Record<string, number> = { studying: 0, reserved: 0, dropped: 0, graduated: 0, total: 0 };
     for (const r of rows) { out[r.status] = Number(r.total); out.total += Number(r.total); }
     return out;
   }
 
   /** Phần FROM/WHERE dùng chung cho danh sách và xuất Excel. */
-  private buildFilter(q: QueryStatusDto) {
+  private buildFilter(q: QueryStatusDto, scopeSql = '') {
     if (q.fromDate && q.toDate && q.fromDate > q.toDate) {
       throw new BadRequestException('"Từ ngày" không được sau "Đến ngày"');
     }
     const where = ['s.deleted_at IS NULL'];
     const params: any[] = [];
+    if (scopeSql) where.push(scopeSql);
     if (q.search) { where.push('(s.student_code LIKE ? OR s.full_name LIKE ?)'); params.push(`%${q.search}%`, `%${q.search}%`); }
     if (q.status) { where.push('cs.status = ?'); params.push(q.status); }
     if (q.classId) { where.push('s.class_id = ?'); params.push(q.classId); }
@@ -62,7 +86,7 @@ export class StudentStatusService {
   async findAll(q: QueryStatusDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 10;
-    const { from, params } = this.buildFilter(q);
+    const { from, params } = this.buildFilter(q, await this.scopeSql());
     const [{ total }] = await this.ds.query(`SELECT COUNT(*) AS total ${from}`, params);
     const items = await this.ds.query(`${this.selectList(from)} LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
     return { items, total: Number(total), page, limit };
@@ -70,7 +94,7 @@ export class StudentStatusService {
 
   /** Xuất toàn bộ danh sách theo bộ lọc hiện tại (không phân trang). */
   async exportExcel(q: QueryStatusDto) {
-    const { from, params } = this.buildFilter(q);
+    const { from, params } = this.buildFilter(q, await this.scopeSql());
     const rows = await this.ds.query(this.selectList(from), params);
     const label = (s: string | null) => (s ? STATUS_LABEL[s as StudentStatus] ?? s : '');
 
@@ -99,6 +123,7 @@ export class StudentStatusService {
   }
 
   async history(studentId: number) {
+    await this.assertRead(studentId);
     const [st] = await this.ds.query(
       `SELECT s.id, s.student_code AS studentCode, s.full_name AS fullName, c.class_code AS classCode
        FROM students s JOIN student_classes c ON c.id = s.class_id WHERE s.id = ? AND s.deleted_at IS NULL`, [studentId]);
@@ -114,6 +139,7 @@ export class StudentStatusService {
 
   /** Đổi trạng thái: luôn INSERT dòng mới, không sửa/xóa lịch sử cũ. */
   async change(studentId: number, dto: ChangeStatusDto, userId: number | null) {
+    await this.assertWrite([studentId]);
     await this.ds.transaction((m) => this.applyChange(m, studentId, dto, userId));
     return this.history(studentId);
   }
@@ -122,6 +148,7 @@ export class StudentStatusService {
   async bulkChange(dto: BulkChangeStatusDto, userId: number | null) {
     // Khóa theo thứ tự id tăng dần để tránh deadlock
     const ids = [...dto.studentIds].sort((a, b) => a - b);
+    await this.assertWrite(ids);
     await this.ds.transaction(async (m) => {
       for (const id of ids) await this.applyChange(m, id, dto, userId);
     });

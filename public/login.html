@@ -107,6 +107,10 @@
 
 <script src="/auth.js"></script>
 <script>
+  // Giảng viên / CVHT vào cổng giảng viên, vai trò khác giữ như cũ
+  const LECTURER_PAGE = '/lecturer-portal.html';
+  const homeFor = (role) => (role === 'advisor' ? LECTURER_PAGE : Auth.home(role));
+
   // Vào /login.html?logout=1 để xóa phiên cũ (khi bị kẹt)
   if (new URLSearchParams(location.search).has('logout')) {
     localStorage.removeItem('token');
@@ -115,7 +119,7 @@
   // Đã đăng nhập hợp lệ thì vào thẳng trang chính
   const u0 = Auth.user();
   const KNOWN_ROLES = ['admin', 'staff', 'advisor', 'student'];
-  if (Auth.token() && u0 && KNOWN_ROLES.includes(u0.role)) location.href = Auth.home(u0.role);
+  if (Auth.token() && u0 && KNOWN_ROLES.includes(u0.role)) location.href = homeFor(u0.role);
 
   // ===== 3 cổng: mỗi cổng nhận những vai trò nào =====
   const PORTALS = {
@@ -177,7 +181,7 @@
           (right ? '. Hãy chọn ' + right.badge.toLowerCase() + '.' : '.'));
       }
       Auth.save(data);
-      location.href = Auth.home(data.user.role);
+      location.href = homeFor(data.user.role);
     } catch (ex) {
       err.textContent = ex.message || 'Không đăng nhập được';
       err.style.display = 'block';

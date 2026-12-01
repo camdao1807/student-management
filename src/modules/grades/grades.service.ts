@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { QueryGradeDto } from './dto/query-grade.dto';
 import { UpdateGradeDto } from './dto/update-grade.dto';
 import { EnrollGradeDto } from './dto/enroll-grade.dto';
 import { LockGradeDto } from './dto/lock-grade.dto';
+import { ALL_SCOPE, Scope, ScopeService } from '../scope/scope.service';
 import {
   DEFAULT_WEIGHTS, FAIL_ATTENDANCE, LETTER_GPA, toLetter, toTermCode, toTermLabel,
 } from './grades.constants';
@@ -40,7 +41,14 @@ const ROW_SQL = `
 
 @Injectable()
 export class GradesService {
-  constructor(private readonly ds: DataSource) {}
+  constructor(private readonly ds: DataSource, private readonly scope: ScopeService) {}
+
+  /** Giảng viên chỉ thấy / nhập điểm ở lớp học phần của HỌC KỲ HIỆN TẠI mình được phân công; admin & staff thấy tất cả. */
+  private scoped(sc: Scope): { sql: string; params: any[] } {
+    if (sc.all) return { sql: '', params: [] };
+    if (!sc.currentSectionIds.length) return { sql: ' AND 1 = 0', params: [] };
+    return { sql: ` AND cs.id IN (${sc.currentSectionIds.map(() => '?').join(',')})`, params: sc.currentSectionIds };
+  }
 
   private num(x: any): number | null { return x === null || x === undefined ? null : Number(x); }
 
@@ -58,13 +66,42 @@ export class GradesService {
     return code;
   }
 
-  async options() {
-    const courses = await this.ds.query(
-      `SELECT id, subject_code AS code, subject_name AS name FROM subjects
-       WHERE is_active = 1 AND deleted_at IS NULL ORDER BY subject_code`);
-    const classes = await this.ds.query(
-      `SELECT id, class_code AS code, class_name AS name FROM student_classes WHERE is_active = 1 ORDER BY class_code`);
-    const terms = await this.ds.query(`SELECT term_code, is_current FROM terms ORDER BY term_code`);
+  /**
+   * Tạo dòng điểm trống cho sinh viên đã đăng ký lớp học phần nhưng chưa có dòng trong bảng grades
+   * (ví dụ sinh viên có ở trang Điểm danh / Lớp học phần). Chỉ trong phạm vi lớp mà người dùng được phép.
+   * Dòng mới thừa hưởng trạng thái khóa sổ của lớp học phần để không bị lệch với các dòng đã khóa.
+   */
+  private async ensureRows(courseId: number, code: string, sp: { sql: string; params: any[] }) {
+    await this.ds.query(
+      `INSERT IGNORE INTO grades (enrollment_id, is_locked)
+       SELECT e.id, COALESCE((SELECT MAX(g3.is_locked) FROM grades g3
+                              JOIN enrollments e3 ON e3.id = g3.enrollment_id
+                              WHERE e3.section_id = e.section_id), 0)
+       FROM enrollments e
+       JOIN class_sections cs ON cs.id = e.section_id
+       JOIN terms t ON t.id = cs.term_id
+       JOIN students s ON s.id = e.student_id
+       WHERE cs.subject_id = ? AND t.term_code = ? AND cs.deleted_at IS NULL AND s.deleted_at IS NULL
+         AND e.status <> 'dropped'${sp.sql}
+         AND NOT EXISTS (SELECT 1 FROM grades g2 WHERE g2.enrollment_id = e.id)`,
+      [courseId, code, ...sp.params]);
+  }
+
+  async options(user?: any) {
+    const sc = user ? await this.scope.of(user) : ALL_SCOPE;
+    const sp = this.scoped(sc);
+    const courses = sc.all
+      ? await this.ds.query(`SELECT id, subject_code AS code, subject_name AS name FROM subjects WHERE is_active = 1 AND deleted_at IS NULL ORDER BY subject_code`)
+      : await this.ds.query(
+          `SELECT DISTINCT sj.id, sj.subject_code AS code, sj.subject_name AS name FROM subjects sj
+           JOIN class_sections cs ON cs.subject_id = sj.id WHERE cs.deleted_at IS NULL${sp.sql} ORDER BY sj.subject_code`, sp.params);
+    const classes = sc.all
+      ? await this.ds.query(`SELECT id, class_code AS code, class_name AS name FROM student_classes WHERE is_active = 1 ORDER BY class_code`)
+      : []; // chỉ admin / staff được thêm lớp vào bảng điểm
+    // Giảng viên chỉ làm việc với học kỳ hiện tại (cùng quy tắc chọn học kỳ với ScopeService)
+    const terms = sc.all
+      ? await this.ds.query(`SELECT term_code, is_current FROM terms ORDER BY term_code`)
+      : await this.ds.query(`SELECT term_code, is_current FROM terms ORDER BY is_current DESC, term_code DESC LIMIT 1`);
     const current = terms.find((t: any) => Number(t.is_current)) ?? terms[terms.length - 1];
     return {
       courses, classes,
@@ -80,12 +117,15 @@ export class GradesService {
     return { ...c, ...DEFAULT_WEIGHTS };
   }
 
-  async sheet(q: QueryGradeDto) {
+  async sheet(q: QueryGradeDto, user?: any) {
     const course = await this.getCourse(q.courseId);
+    const sc = user ? await this.scope.of(user) : ALL_SCOPE;
+    const sp = this.scoped(sc);
+    await this.ensureRows(q.courseId, this.termCode(q.term), sp); // sinh viên đã đăng ký nhưng chưa có dòng điểm
     const page = q.page ?? 1;
     const limit = q.limit ?? 10;
-    const where = [BASE_WHERE];
-    const params: any[] = [q.courseId, this.termCode(q.term)];
+    const where = [BASE_WHERE + sp.sql];
+    const params: any[] = [q.courseId, this.termCode(q.term), ...sp.params];
     if (q.search) {
       where.push('(s.student_code LIKE ? OR s.full_name LIKE ?)');
       params.push(`%${q.search}%`, `%${q.search}%`);
@@ -98,22 +138,27 @@ export class GradesService {
     const w = 'WHERE ' + where.join(' AND ');
     const [{ total }] = await this.ds.query(`SELECT COUNT(*) AS total ${FROM_SHEET} ${w}`, params);
     const rows = await this.ds.query(`${ROW_SQL} ${w} ORDER BY s.student_code LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
-    return { course, items: rows.map(this.mapRow), total: Number(total), page, limit, summary: await this.summary(q) };
+    return { course, items: rows.map(this.mapRow), total: Number(total), page, limit, summary: await this.summary(q, sc) };
   }
 
   /** Thống kê toàn bộ bảng điểm của môn + học kỳ (không phụ thuộc bộ lọc/phân trang). */
-  async summary(q: Pick<QueryGradeDto, 'courseId' | 'term'>) {
-    const p = [q.courseId, this.termCode(q.term)];
+  async summaryFor(q: Pick<QueryGradeDto, 'courseId' | 'term'>, user: any) {
+    return this.summary(q, await this.scope.of(user));
+  }
+
+  async summary(q: Pick<QueryGradeDto, 'courseId' | 'term'>, sc: Scope = ALL_SCOPE) {
+    const sp = this.scoped(sc);
+    const p = [q.courseId, this.termCode(q.term), ...sp.params];
     const [r] = await this.ds.query(
       `SELECT COUNT(*) AS total, SUM(g.letter_grade IS NOT NULL) AS graded, AVG(g.total_score) AS avg10,
               AVG(${GPA_CASE}) AS avg4, SUM(g.letter_grade IS NOT NULL AND g.letter_grade <> 'F') AS passed,
               MAX(g.is_locked) AS locked
-       ${FROM_SHEET} WHERE ${BASE_WHERE}`, p);
+       ${FROM_SHEET} WHERE ${BASE_WHERE}${sp.sql}`, p);
     const dist = await this.ds.query(
       `SELECT CASE WHEN g.letter_grade = 'A' THEN 'A' WHEN g.letter_grade IN ('B+','B') THEN 'B'
                    WHEN g.letter_grade IN ('C+','C') THEN 'C' WHEN g.letter_grade IN ('D+','D') THEN 'D' ELSE 'F' END AS grp,
               COUNT(*) AS n
-       ${FROM_SHEET} WHERE ${BASE_WHERE} AND g.letter_grade IS NOT NULL GROUP BY grp`, p);
+       ${FROM_SHEET} WHERE ${BASE_WHERE}${sp.sql} AND g.letter_grade IS NOT NULL GROUP BY grp`, p);
     const total = Number(r.total);
     const graded = Number(r.graded ?? 0);
     return {
@@ -127,10 +172,12 @@ export class GradesService {
   }
 
   /** Điểm trung bình theo từng học kỳ (một môn hoặc toàn bộ các môn) để theo dõi qua thời gian. */
-  async trend(courseId?: number) {
+  async trend(courseId?: number, user?: any) {
     const p: any[] = [];
     let w = 's.deleted_at IS NULL';
     if (courseId) { w += ' AND cs.subject_id = ?'; p.push(courseId); }
+    const sp = this.scoped(user ? await this.scope.of(user) : ALL_SCOPE);
+    w += sp.sql; p.push(...sp.params);
     const rows = await this.ds.query(
       `SELECT t.term_code AS code, COUNT(*) AS total, SUM(g.letter_grade IS NOT NULL) AS graded, AVG(g.total_score) AS avg10,
               AVG(${GPA_CASE}) AS avg4, SUM(g.letter_grade IS NOT NULL AND g.letter_grade <> 'F') AS passed
@@ -146,9 +193,16 @@ export class GradesService {
     };
   }
 
-  async update(id: number, dto: UpdateGradeDto) {
+  async update(id: number, dto: UpdateGradeDto, user?: any) {
     const [g] = await this.ds.query(`SELECT * FROM grades WHERE id = ?`, [id]);
     if (!g) throw new NotFoundException('Không tìm thấy dòng điểm');
+    if (user) {
+      const sc = await this.scope.of(user);
+      if (!sc.all) {
+        const [x] = await this.ds.query(`SELECT section_id AS sid FROM enrollments WHERE id = ?`, [g.enrollment_id]);
+        if (!x || !sc.currentSectionIds.includes(Number(x.sid))) throw new ForbiddenException('Bạn chỉ được nhập điểm cho lớp học phần học kỳ hiện tại mình phụ trách');
+      }
+    }
     if (g.is_locked) throw new ConflictException('Sổ điểm đã khóa, không thể sửa điểm');
     const pick = (v: number | null | undefined, col: string) => (v !== undefined ? v : this.num(g[col]));
     const v = {
@@ -184,7 +238,8 @@ export class GradesService {
    *     bỏ qua sinh viên đã đăng ký môn này ở học kỳ đó (bất kỳ lớp học phần nào);
    *  2. tạo dòng điểm trống (grades) cho các đăng ký chưa có.
    */
-  async enroll(dto: EnrollGradeDto) {
+  async enroll(dto: EnrollGradeDto, user?: any) {
+    if (user && !(await this.scope.of(user)).all) throw new ForbiddenException('Chỉ quản trị viên / nhân viên mới được thêm lớp vào bảng điểm');
     const code = this.termCode(dto.term);
     await this.getCourse(dto.courseId);
     const [term] = await this.ds.query(`SELECT id FROM terms WHERE term_code = ?`, [code]);
@@ -222,10 +277,13 @@ export class GradesService {
     });
   }
 
-  async lock(dto: LockGradeDto) {
+  async lock(dto: LockGradeDto, user?: any) {
     const code = this.termCode(dto.term);
+    const sc = user ? await this.scope.of(user) : ALL_SCOPE;
+    if (!dto.locked && !sc.all) throw new ForbiddenException('Chỉ quản trị viên / nhân viên mới được mở khóa sổ điểm');
+    const sp = this.scoped(sc);
     if (dto.locked) {
-      const s = await this.summary(dto);
+      const s = await this.summary(dto, sc);
       if (s.total === 0) throw new BadRequestException('Bảng điểm chưa có sinh viên nào');
       if (s.missing > 0) throw new BadRequestException(`Còn ${s.missing} sinh viên chưa đủ điểm, chưa thể khóa sổ`);
     }
@@ -235,8 +293,8 @@ export class GradesService {
        JOIN class_sections cs ON cs.id = e.section_id
        JOIN terms t ON t.id = cs.term_id
        SET g.is_locked = ?
-       WHERE cs.subject_id = ? AND t.term_code = ? AND e.status <> 'dropped'`,
-      [+dto.locked, dto.courseId, code]);
-    return this.summary(dto);
+       WHERE cs.subject_id = ? AND t.term_code = ? AND e.status <> 'dropped'${sp.sql}`,
+      [+dto.locked, dto.courseId, code, ...sp.params]);
+    return this.summary(dto, sc);
   }
 }

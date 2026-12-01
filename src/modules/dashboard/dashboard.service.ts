@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import ExcelJS from 'exceljs';
 import { DashboardExportQueryDto } from './dto/dashboard-export-query.dto';
 import { DashboardReportQueryDto } from './dto/dashboard-report-query.dto';
+import { CurrentScopeService } from '../scope/current-scope.service';
 
 const STATUS_LABELS = {
   studying: 'Đang học',
@@ -39,16 +40,25 @@ const STUDENT_JOINS = `
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(private readonly dataSource: DataSource, private readonly cur: CurrentScopeService) {}
+
+  /** Giảng viên chỉ thấy số liệu của sinh viên / lớp thuộc phạm vi mình phụ trách; admin & staff thấy toàn trường. */
+  private async scopeSql() {
+    return this.cur.studentCond(await this.cur.info(), 's');
+  }
 
   async getOverview() {
+    const info = await this.cur.info();
+    const sc = this.cur.studentCond(info, 's');
+    const sa = sc ? ` AND ${sc}` : '';
+    const cc = info.all ? '' : ` AND c.id IN (${this.cur.lit(info.classIds)})`;
     const statsRows = await this.dataSource.query(`
       SELECT
-        (SELECT COUNT(*) FROM students) AS students_total,
-        (SELECT COUNT(*) FROM students WHERE deleted_at IS NULL) AS students_active,
-        (SELECT COUNT(*) FROM students WHERE deleted_at IS NOT NULL) AS students_archived,
-        (SELECT COUNT(*) FROM student_classes) AS classes_total,
-        (SELECT COUNT(*) FROM student_classes WHERE is_active = 1) AS classes_active,
+        (SELECT COUNT(*) FROM students s WHERE 1 = 1${sa}) AS students_total,
+        (SELECT COUNT(*) FROM students s WHERE s.deleted_at IS NULL${sa}) AS students_active,
+        (SELECT COUNT(*) FROM students s WHERE s.deleted_at IS NOT NULL${sa}) AS students_archived,
+        (SELECT COUNT(*) FROM student_classes c WHERE 1 = 1${cc}) AS classes_total,
+        (SELECT COUNT(*) FROM student_classes c WHERE c.is_active = 1${cc}) AS classes_active,
         (SELECT COUNT(*) FROM employees) AS employees_total,
         (SELECT COUNT(*) FROM employees WHERE is_active = 1) AS employees_active,
         (
@@ -56,7 +66,7 @@ export class DashboardService {
           FROM students s
           INNER JOIN v_student_current_status current_status
             ON current_status.student_id = s.id
-          WHERE s.deleted_at IS NULL AND current_status.status = 'studying'
+          WHERE s.deleted_at IS NULL AND current_status.status = 'studying'${sa}
         ) AS students_studying`);
       const stats = statsRows[0];
 
@@ -65,7 +75,7 @@ export class DashboardService {
       FROM students s
       LEFT JOIN v_student_current_status current_status
         ON current_status.student_id = s.id
-      WHERE s.deleted_at IS NULL
+      WHERE s.deleted_at IS NULL${sa}
       GROUP BY current_status.status`);
 
     const [byClass, byAcademicYear] = await Promise.all([
@@ -73,13 +83,15 @@ export class DashboardService {
         SELECT c.id, c.class_code AS classCode, c.class_name AS className,
                c.academic_year AS academicYear, COUNT(s.id) AS total
         FROM student_classes c
-        LEFT JOIN students s ON s.class_id = c.id AND s.deleted_at IS NULL
+        LEFT JOIN students s ON s.class_id = c.id AND s.deleted_at IS NULL${sa}
+        WHERE 1 = 1${cc}
         GROUP BY c.id, c.class_code, c.class_name, c.academic_year
         ORDER BY c.academic_year, c.class_code`),
       this.dataSource.query(`
         SELECT c.academic_year AS academicYear, COUNT(s.id) AS total
         FROM student_classes c
-        LEFT JOIN students s ON s.class_id = c.id AND s.deleted_at IS NULL
+        LEFT JOIN students s ON s.class_id = c.id AND s.deleted_at IS NULL${sa}
+        WHERE 1 = 1${cc}
         GROUP BY c.academic_year
         ORDER BY c.academic_year`),
     ]);
@@ -124,15 +136,17 @@ export class DashboardService {
   }
 
   async getReportOptions() {
+    const info = await this.cur.info();
+    const cw = info.all ? '' : ` WHERE id IN (${this.cur.lit(info.classIds)})`;
     const [classes, years] = await Promise.all([
       this.dataSource.query(`
         SELECT id, class_code AS classCode, class_name AS className,
                academic_year AS academicYear, is_active AS isActive
-        FROM student_classes
+        FROM student_classes${cw}
         ORDER BY academic_year, class_code`),
       this.dataSource.query(`
         SELECT DISTINCT academic_year AS academicYear
-        FROM student_classes
+        FROM student_classes${cw}
         ORDER BY academic_year`),
     ]);
 
@@ -141,7 +155,7 @@ export class DashboardService {
 
   async getStudentReport(query: DashboardReportQueryDto) {
     this.validateDateRange(query);
-    const { where, params } = this.buildFilters(query);
+    const { where, params } = this.buildFilters(query, true, await this.scopeSql());
     const orderBy = SORT_COLUMNS[query.sortBy] ?? SORT_COLUMNS.studentCode;
     const direction = query.sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const offset = (query.page - 1) * query.limit;
@@ -182,7 +196,7 @@ export class DashboardService {
 
   async exportStudentReport(query: DashboardExportQueryDto) {
     this.validateDateRange(query);
-    const { where, params } = this.buildFilters(query);
+    const { where, params } = this.buildFilters(query, true, await this.scopeSql());
     const orderBy = SORT_COLUMNS[query.sortBy] ?? SORT_COLUMNS.studentCode;
     const direction = query.sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const rows = await this.dataSource.query(
@@ -217,9 +231,11 @@ export class DashboardService {
   private buildFilters(
     query: DashboardReportQueryDto,
     includeClassFilters = true,
+    scopeSql = '',
   ) {
     const conditions: string[] = [];
     const params: unknown[] = [];
+    if (scopeSql) conditions.push(scopeSql);
 
     if (query.archiveScope === 'active') conditions.push('s.deleted_at IS NULL');
     if (query.archiveScope === 'archived') conditions.push('s.deleted_at IS NOT NULL');

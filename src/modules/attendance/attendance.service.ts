@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { Attendance, AttendanceStatus } from '../../entities/attendance.entity';
@@ -7,6 +7,7 @@ import { ClassSection } from '../../entities/class-section.entity';
 import { Enrollment, EnrollmentStatus } from '../../entities/enrollment.entity';
 import { Student } from '../../entities/student.entity';
 import { CreateSessionDto, SaveAttendanceDto } from './attendance.dto';
+import { CurrentScopeService } from '../scope/current-scope.service';
 
 /** Số buổi tối đa của một lớp học phần (tương ứng 15 buổi trên giao diện) */
 export const TOTAL_SESSIONS = 15;
@@ -64,7 +65,15 @@ export class AttendanceService {
     @InjectRepository(Enrollment) private readonly enrollRepo: Repository<Enrollment>,
     @InjectRepository(ClassSection) private readonly sectionRepo: Repository<ClassSection>,
     @InjectDataSource() private readonly ds: DataSource,
+    private readonly cur: CurrentScopeService,
   ) {}
+
+  /** Giảng viên chỉ điểm danh lớp học phần mình dạy, hoặc lớp được phân công dạy thay trong ngày hôm nay. */
+  private async assertSection(sectionId: string | number) {
+    const info = await this.cur.info();
+    if (!info.all && !info.attendanceSectionIds.includes(Number(sectionId)))
+      throw new ForbiddenException('Bạn chỉ được điểm danh lớp học phần mình phụ trách hoặc được phân công dạy thay');
+  }
 
   // ---------- helpers ----------
   /** Sinh viên ghi danh lớp học phần (bỏ đăng ký đã hủy và sinh viên đã xóa mềm), kèm lịch sử trạng thái học tập */
@@ -112,6 +121,7 @@ export class AttendanceService {
   }
 
   async listStudents(sectionId: string) {
+    await this.assertSection(sectionId);
     const [enrolls, rows] = await Promise.all([this.enrollmentsOf(sectionId), this.attendanceOf(sectionId)]);
     const absent = new Map<string, number>();
     rows.forEach((r) => {
@@ -125,11 +135,13 @@ export class AttendanceService {
 
   // ---------- Lớp học phần ----------
   async listSections() {
-    const sections = await this.sectionRepo.find({
+    const allSections = await this.sectionRepo.find({
       where: { isActive: true },
       relations: { subject: true, employee: true },
       order: { sectionCode: 'ASC' },
     });
+    const info = await this.cur.info();
+    const sections = info.all ? allSections : allSections.filter((c) => info.attendanceSectionIds.includes(Number(c.id)));
 
     // Lấy môn chính thức từ bảng courses (trang quản lý môn học dùng bảng này)
     const courseIds = [...new Set(sections.map((c) => c.subject?.courseId).filter((x): x is string => !!x))];
@@ -187,6 +199,7 @@ export class AttendanceService {
 
   // ---------- Danh sách buổi ----------
   async listSessions(sectionId: string) {
+    await this.assertSection(sectionId);
     const [sessions, rows] = await Promise.all([
       this.sessionRepo.find({ where: { sectionId }, order: { number: 'ASC' } }),
       this.attendanceOf(sectionId),
@@ -215,6 +228,7 @@ export class AttendanceService {
   }
 
   async createSession(sectionId: string, dto: CreateSessionDto) {
+    await this.assertSection(sectionId);
     const section = await this.sectionRepo.findOne({ where: { id: sectionId } });
     if (!section) throw new NotFoundException('Không tìm thấy lớp học phần');
     const list = await this.sessionRepo.find({ where: { sectionId }, order: { number: 'ASC' } });
@@ -230,6 +244,7 @@ export class AttendanceService {
   // ---------- Chi tiết một buổi ----------
   async getSession(id: string) {
     const s = await this.findSession(id);
+    await this.assertSection(s.sectionId);
     const [enrolls, rows] = await Promise.all([this.enrollmentsOf(s.sectionId), this.attendanceOf(s.sectionId)]);
     const byEnroll = new Map<string, Attendance[]>();
     rows.forEach((r) => {
@@ -252,6 +267,7 @@ export class AttendanceService {
   // ---------- Lưu / khóa sổ ----------
   async saveSession(id: string, dto: SaveAttendanceDto, userName: string | null) {
     const s = await this.findSession(id);
+    await this.assertSection(s.sectionId);
     if (s.status === SessionStatus.LOCKED) throw new ConflictException('Buổi học đã khóa sổ, không thể chỉnh sửa');
 
     // Chỉ sinh viên ĐANG HỌC mới điểm danh / bị tính khi khóa sổ

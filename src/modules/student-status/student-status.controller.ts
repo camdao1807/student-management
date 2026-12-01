@@ -3,13 +3,18 @@ import { StudentStatusService } from './student-status.service';
 import { BulkChangeStatusDto } from './dto/bulk-change-status.dto';
 import { ChangeStatusDto } from './dto/change-status.dto';
 import { QueryStatusDto } from './dto/query-status.dto';
+import { StaffOrLecturer } from '../scope/staff-or-lecturer.decorator';
 
+@StaffOrLecturer()
 @Controller('student-status')
 export class StudentStatusController {
   constructor(private readonly service: StudentStatusService) {}
 
-  // Khi có module auth, req.user.id sẽ được điền; hiện tại để null
-  private uid(req: any): number | null { return req?.user?.id ?? null; }
+  // req.user = payload JWT: id người dùng nằm ở trường "sub"
+  private uid(req: any): number | null {
+    const id = req?.user?.sub ?? req?.user?.id;
+    return id === undefined || id === null ? null : Number(id);
+  }
 
   @Get() findAll(@Query() q: QueryStatusDto) { return this.service.findAll(q); }
 

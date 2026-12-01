@@ -1,8 +1,10 @@
 import { Body, Controller, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { CreateSessionDto, SaveAttendanceDto } from './attendance.dto';
 import { AttendanceService } from './attendance.service';
+import { StaffOrLecturer } from '../scope/staff-or-lecturer.decorator';
 
 /** Ở đây "section" = lớp học phần (class_sections) */
+@StaffOrLecturer()
 @Controller('attendance')
 export class AttendanceController {
   constructor(private readonly service: AttendanceService) {}
