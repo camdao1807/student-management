@@ -25,8 +25,9 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
-import { AnnouncementsModule } from './modules/announcements/announcements.module';0
-
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { SubstitutesModule } from './modules/substitutes/substitutes.module';
+import { CourseTeachingsModule } from './modules/course-teachings/course-teachings.module';
 @Module({
   imports: [
     TypeOrmModule.forRoot({
@@ -67,6 +68,10 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
     AccountsModule,
     AttendanceModule,
     AnnouncementsModule,
+    SubstitutesModule,
+    CourseTeachingsModule,
+    AttendanceModule,   // <-- THÊM
+    AnnouncementsModule, // <-- THÊM
   ],
 })
 export class AppModule {}

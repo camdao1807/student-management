@@ -35,6 +35,8 @@
       Quản lý sinh viên
     </a>
 
+    <a class="nav-item" href="attendance.html"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 9h2.5M14 15h2.5"/></svg><span>Điểm danh sinh viên</span></a>
+
     <a class="nav-item" href="/faculty.html">
       <svg viewBox="0 0 24 24">
         <path d="M3 21h18M5 21V7l7-4 7 4v14"/>
@@ -59,7 +61,6 @@
       </svg>
       Quản lý giảng viên
     </a>
-    <a class="nav-item" href="attendance.html"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 9h2.5M14 15h2.5"/></svg><span>Điểm danh sinh viên</span></a>
     <a class="nav-item" href="courses.html"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6M9 11h6"/></svg><span>Quản lý môn học</span></a>
     <a class="nav-item" href="grades.html"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Quản lý điểm số</span></a>
 
@@ -231,13 +232,13 @@
       </div>
       <div id="reportEmpty" class="empty-report" hidden>Không tìm thấy sinh viên phù hợp.</div>
       <div class="report-footer">
-        <span id="recordCount">0 bản ghi</span>
-        <div class="pager">
-          <label>Số dòng<select id="pageLimit"><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select></label>
-          <button type="button" id="prevPage" aria-label="Trang trước">‹</button>
-          <span id="pageNumber">Trang 1 / 1</span>
-          <button type="button" id="nextPage" aria-label="Trang sau">›</button>
+        <div class="report-info">
+          <span id="recordCount">Hiển thị 0 - 0 trong tổng số 0 sinh viên</span>
+          <label class="page-size">Số dòng
+            <select id="pageLimit"><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select>
+          </label>
         </div>
+        <div class="pg" id="pg"></div>
       </div>
     </section>
   </div>
