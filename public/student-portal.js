@@ -83,7 +83,8 @@
 const API = '';
 
 // Học kỳ đang dùng cho Trang chủ / Đăng ký / TKB / Chuyên cần. Đổi số này khi sang học kỳ mới.
-const TERM_ID = 1;
+const TERM_ID = 2;
+const TERM_NAME = 'HK1 năm học 2026-2027'; // tên hiển thị, đổi cùng TERM_ID
 
 // Đơn giá học phí mỗi tín chỉ (VNĐ) và tổng tín chỉ toàn khóa. Sửa cho đúng quy định của trường.
 const TUITION_PER_CREDIT = 400000;
@@ -404,7 +405,7 @@ async function loadNotices() {
     else if (a.absentRate >= 10) list.push({ type: 'info', title: 'Lưu ý chuyên cần: ' + a.subject, text: `Bạn đã vắng ${a.absent}/${a.total} buổi (${a.absentRate}%).`, href: '#attendance' });
   });
   if (!tt || !tt.length) {
-    list.push({ type: 'info', title: 'Chưa đăng ký học phần', text: `Bạn chưa đăng ký lớp nào ở học kỳ ${tid()}.`, href: '#register' });
+    list.push({ type: 'info', title: 'Chưa đăng ký học phần', text: `Bạn chưa đăng ký lớp nào ở ${TERM_NAME}.`, href: '#register' });
   } else {
     const cr = tt.reduce((s, c) => s + (c.subject?.credits || 0), 0);
     list.push({ type: 'ok', title: `Đã đăng ký ${tt.length} lớp · ${cr} tín chỉ`, text: `Học phí tạm tính: ${money(cr * TUITION_PER_CREDIT)}.`, href: '#tuition' });
@@ -417,7 +418,8 @@ async function loadNotices() {
 }
 
 function updateBell() {
-  const n = notices.filter((x) => x.type !== 'ok').length + annUnread;
+  // Chỉ đếm thông báo của trường chưa đọc. Nhắc việc cá nhân vẫn hiện trong danh sách nhưng không tính vào số.
+  const n = annUnread;
   const dot = $('bellCount'), badge = $('navNoticeCount');
   dot.textContent = n; dot.hidden = !n;
   badge.textContent = n; badge.hidden = !n;
@@ -464,7 +466,7 @@ const views = {
       <div class="banner">
         <h2>Chào ${esc(s.fullName)} 👋</h2>
         <p>Chúc bạn một ngày học tập hiệu quả</p>
-        <span class="chip">Học kỳ hiện tại: ${esc(tid())}</span>
+        <span class="chip">Học kỳ hiện tại: ${esc(TERM_NAME)}</span>
       </div>
 
       <div class="quick">
@@ -579,6 +581,7 @@ const views = {
       return [
         `<b>${esc(c.sectionCode)}</b>`,
         `${esc(c.subject?.subjectName)}<span class="sub">${esc(c.subject?.subjectCode)} · ${esc(c.subject?.credits)} tín chỉ · ${c.subject?.majorName ? esc(c.subject.majorName) : 'Môn chung'}</span>`,
+        esc(c.employee?.fullName || 'Chưa phân công'),
         `${dayName(c.dayOfWeek)}<span class="sub">${periods(c)}</span>`,
         esc(c.room),
         `<div class="cap"><div class="track"><i class="${barCls}" style="width:${pct}%"></i></div><span>${esc(c.enrolledCount)}/${esc(c.maxStudents)}</span></div>`,
@@ -587,7 +590,7 @@ const views = {
     });
     const major = prof.class?.majorName;
     const note = `<div class="sub" style="margin:-6px 0 12px">Hiển thị các lớp thuộc ngành ${major ? '<b>' + esc(major) + '</b>' : 'của bạn'} và các môn chung.</div>`;
-    return stats + `<div class="sec-title"><h3>Lớp học phần đang mở</h3></div>` + note + table(['Mã lớp', 'Môn học', 'Lịch học', 'Phòng', 'Sĩ số', ''], rows);
+    return stats + `<div class="sec-title"><h3>Lớp học phần đang mở</h3></div>` + note + table(['Mã lớp', 'Môn học', 'Giảng viên', 'Lịch học', 'Phòng', 'Sĩ số', ''], rows);
   },
 
   async timetable() {

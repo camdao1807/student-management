@@ -14,7 +14,7 @@ import { Term } from './entities/term.entity';
 import { Enrollment } from './entities/enrollment.entity';
 import { Grade } from './entities/grade.entity';
 import { Attendance } from './entities/attendance.entity';
-import { AttendanceSession } from './entities/attendance-session.entity'; // <-- THÊM
+import { AttendanceSession } from './entities/attendance-session.entity';
 import { AdvisorsModule } from './modules/advisors/advisors.module';
 import { StudentStatusModule } from './modules/student-status/student-status.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -24,11 +24,11 @@ import { GradesModule } from './modules/grades/grades.module';
 import { StudentPortalModule } from './modules/student-portal/student-portal.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
-import { AccountsModule } from './modules/accounts/accounts.module'; // <-- THÊM
-import { SubstitutesModule } from './modules/substitutes/substitutes.module';
-import { CourseTeachingsModule } from './modules/course-teachings/course-teachings.module';
+import { AccountsModule } from './modules/accounts/accounts.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { SubstitutesModule } from './modules/substitutes/substitutes.module';
+import { CourseTeachingsModule } from './modules/course-teachings/course-teachings.module';
 import { LecturerPortalModule } from './modules/lecturer-portal/lecturer-portal.module';
 @Module({
   imports: [
@@ -52,8 +52,9 @@ import { LecturerPortalModule } from './modules/lecturer-portal/lecturer-portal.
         Enrollment,
         Grade,
         Attendance,
-        AttendanceSession, // <-- THÊM
+        AttendanceSession,
       ],
+      autoLoadEntities: true, // tự nạp entity khai báo trong forFeature của các module
       synchronize: false,
     }),
     StudentsModule,
@@ -67,6 +68,8 @@ import { LecturerPortalModule } from './modules/lecturer-portal/lecturer-portal.
     AuthModule,
     UsersModule,
     AccountsModule,
+    AttendanceModule,
+    AnnouncementsModule,
     SubstitutesModule,
     CourseTeachingsModule,
     AttendanceModule, // <-- THÊM

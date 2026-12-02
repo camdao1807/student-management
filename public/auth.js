@@ -24,7 +24,7 @@ const Auth = {
     location.href = '/login.html';
   },
   home(role) {
-    return role === 'student' ? 'student-portal.html' : role === 'advisor' ? 'lecturer-portal.html' : 'student.html';
+    return role === 'student' ? 'student-portal.html' : 'student.html';
   },
   /** Gọi ở đầu mỗi trang: Auth.require(['admin','staff','advisor']) */
   require(roles) {
