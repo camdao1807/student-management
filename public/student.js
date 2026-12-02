@@ -141,6 +141,7 @@ async function loadStats() {
   try {
     const s = await api(`${API}/stats`);
     const pct = (n) => (s.total ? ((n / s.total) * 100).toFixed(1) : '0.0');
+
     const card = (cls, label, num, ico, foot) => `
       <div class="stat ${cls}">
         <div class="stat-top">
@@ -156,6 +157,33 @@ async function loadStats() {
       card('s-err', 'Đã thôi học', s.dropped, 'userx', `<span>Tỷ lệ</span><b>${pct(s.dropped)}%</b>`) +
       card('s-gray', 'Đã tốt nghiệp', s.graduated, 'medal', `<span>Tỷ lệ</span><b>${pct(s.graduated)}%</b>`);
   } catch (_) { $('stats').innerHTML = ''; }
+}
+
+/* ---------- Số lượng trên tab: đếm theo bộ lọc hiện tại (bỏ qua trạng thái) ---------- */
+const TAB_IDS = { '': 'n-all', studying: 'n-studying', reserved: 'n-reserved', dropped: 'n-dropped', graduated: 'n-graduated' };
+let tabCountSeq = 0;
+async function loadTabCounts() {
+  const seq = ++tabCountSeq;
+  const f = filters();
+  const base = new URLSearchParams();
+  if (f.q) base.set('q', f.q);
+  if (f.classId) base.set('classId', f.classId);
+  if (f.gender) base.set('gender', f.gender);
+  if (f.academicYear) base.set('academicYear', f.academicYear);
+  if (f.archived) base.set('archived', 'true');
+  base.set('page', 1);
+  base.set('limit', 1);
+
+  await Promise.all(Object.keys(TAB_IDS).map(async (st) => {
+    const p = new URLSearchParams(base);
+    if (st) p.set('status', st);
+    try {
+      const r = await api(`${API}?${p}`);
+      if (seq !== tabCountSeq) return;          // bỏ kết quả cũ nếu đã có lần lọc mới hơn
+      const e = $(TAB_IDS[st]);
+      if (e) e.textContent = Number(r.meta.total).toLocaleString('vi-VN');
+    } catch (_) {}
+  }));
 }
 
 /* ---------- Lớp học ---------- */
@@ -197,6 +225,8 @@ function filters() {
 
 async function load() {
   const f = filters();
+  syncTabs();
+  loadTabCounts();
   const p = new URLSearchParams();
   if (f.q) p.set('q', f.q);
   if (f.classId) p.set('classId', f.classId);
@@ -480,6 +510,17 @@ window.restoreStudent = async (id) => {
   try { await api(`${API}/${id}/restore`, { method: 'PATCH' }); toast('Đã khôi phục hồ sơ'); load(); loadStats(); }
   catch (err) { toast(err.message, false); }
 };
+
+/* ---------- Tab trạng thái ---------- */
+function syncTabs() {
+  const v = $('fStatus').value;
+  document.querySelectorAll('#tabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.status === v));
+}
+document.querySelectorAll('#tabs .tab').forEach((b) =>
+  b.addEventListener('click', () => {
+    $('fStatus').value = b.dataset.status;
+    state.page = 1; selected.clear(); load();
+  }));
 
 /* ---------- Sự kiện lọc ---------- */
 $('btnReset').addEventListener('click', resetFilters);
