@@ -8,6 +8,7 @@ import { Enrollment, EnrollmentStatus } from '../../entities/enrollment.entity';
 import { Student } from '../../entities/student.entity';
 import { CreateSessionDto, SaveAttendanceDto } from './attendance.dto';
 import { CurrentScopeService } from '../scope/current-scope.service';
+import { syncAttendanceScores } from '../grades/attendance-score';
 
 /** Số buổi tối đa của một lớp học phần (tương ứng 15 buổi trên giao diện) */
 export const TOTAL_SESSIONS = 15;
@@ -310,6 +311,11 @@ export class AttendanceService {
       }
       await m.getRepository(AttendanceSession).save(s);
     });
+    // Khóa sổ buổi học => cộng dồn điểm chuyên cần sang bảng điểm. Lỗi ở đây không được làm hỏng việc khóa sổ.
+    if (dto.lock) {
+      try { await syncAttendanceScores(this.ds, [Number(s.sectionId)]); }
+      catch { /* điểm sẽ được đồng bộ lại khi mở trang Nhập điểm */ }
+    }
     return { ok: true };
   }
 }

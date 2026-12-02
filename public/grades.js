@@ -45,9 +45,15 @@ function renderSummary(s) {
   }).join('') : '<div class="empty">Chưa có điểm tổng kết</div>';
 }
 
+// Giảng viên (role 'advisor'): chuyên cần tự tính từ điểm danh nên không nhập tay khi lớp đã khóa sổ ít nhất một buổi
+const IS_LECTURER = (Auth.user() || {}).role === 'advisor';
+
 function cell(r, f, locked, disabled) {
   const v = r[f] === null ? '' : r[f];
-  return `<input class="sc" type="number" min="0" max="10" step="0.1" data-id="${r.id}" data-f="${f}" value="${v}" ${locked || disabled ? 'disabled' : ''}>`;
+  const auto = f === 'attendance' && r.attendanceAuto;
+  const tip = auto ? ` title="Tự tính từ điểm danh: có mặt ${r.attended}/${r.totalSessions} buổi, vắng không phép ${r.absent} buổi"` : '';
+  const lockCell = auto && IS_LECTURER;
+  return `<input class="sc" type="number" min="0" max="10" step="${f === 'attendance' ? '0.01' : '0.1'}" data-id="${r.id}" data-f="${f}" value="${v}"${tip} ${locked || disabled || lockCell ? 'disabled' : ''}>`;
 }
 
 async function load() {
