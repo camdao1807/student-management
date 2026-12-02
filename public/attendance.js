@@ -217,7 +217,26 @@ function renderSummary() {
   const locked = readOnly();
   $('btnLock').disabled = locked || !s; $('btnSave').disabled = locked || !s; $('note').disabled = locked || !s;
 }
+/* Trang của giảng viên có thể thiếu thẻ "Vắng có phép" trong HTML: tự thêm nếu chưa có */
+function ensureExcusedCard() {
+  if ($('mExcused')) return;
+  const grid = document.querySelector('.metric-grid');
+  if (!grid) return;
+  if (!document.getElementById('excusedStyle')) {
+    const st = document.createElement('style'); st.id = 'excusedStyle';
+    st.textContent = '.metric-excused .metric-mark{background:#dbeafe;color:#1d4ed8}.metric-excused .badge{background:#dbeafe;color:#1d4ed8}';
+    document.head.appendChild(st);
+  }
+  grid.insertAdjacentHTML('beforeend', `
+    <article class="metric metric-excused" id="cardExcused">
+      <div class="metric-top"><span class="metric-mark"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12l3 3 5-6"/></svg></span><span class="badge">Có phép</span></div>
+      <span class="metric-label">Vắng có phép buổi này</span>
+      <strong id="mExcused">—</strong>
+      <small>không tính vào số buổi vắng</small>
+    </article>`);
+}
 function renderMetrics() {
+  ensureExcusedCard();
   const c = counts(); const total = activeRecords().length;
   const attended = c.present + c.late;
   $('mPresent').textContent = `${pct(attended, total).toFixed(1)}%`;
