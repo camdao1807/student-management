@@ -130,7 +130,8 @@ export class StudentStatusService {
     if (!st) throw new NotFoundException('Không tìm thấy sinh viên');
     const history = await this.ds.query(
       `SELECT ss.id, ss.status, ss.reason, DATE_FORMAT(ss.effective_date, '%Y-%m-%d') AS effectiveDate,
-              ss.created_at AS createdAt, u.username AS createdBy
+              DATE_FORMAT(ss.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt,
+              COALESCE(NULLIF(u.full_name, ''), u.username) AS createdBy
        FROM student_status ss LEFT JOIN users u ON u.id = ss.created_by
        WHERE ss.student_id = ? ORDER BY ss.effective_date DESC, ss.id DESC`, [studentId]);
     const current = history[0]?.status ?? null;
@@ -181,7 +182,7 @@ export class StudentStatusService {
       throw new BadRequestException('Vui lòng nhập lý do thay đổi trạng thái');
     }
     await m.query(
-      `INSERT INTO student_status (student_id, status, reason, effective_date, created_by) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO student_status (student_id, status, reason, effective_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, NOW())`,
       [studentId, next, dto.reason?.trim() || null, dto.effectiveDate, userId]);
   }
 }

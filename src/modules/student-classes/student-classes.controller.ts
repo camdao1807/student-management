@@ -42,6 +42,18 @@ export class StudentClassesController {
     return this.service.getGradeSummary(id);
   }
 
+  // Dữ liệu in danh sách lớp
+  @Get(':id/roster')
+  roster(@Param('id') id: string) {
+    return this.service.getRoster(id);
+  }
+
+  // Lịch sử chuyển lớp (chỉ admin / staff, kiểm tra trong service)
+  @Get(':id/history')
+  history(@Param('id') id: string) {
+    return this.service.getHistory(id);
+  }
+
   @Get(':id/students')
   students(@Param('id') id: string) {
     return this.service.getStudents(id);
@@ -55,5 +67,11 @@ export class StudentClassesController {
   @Post(':id/students')
   assign(@Param('id') id: string, @Body() dto: AssignStudentsDto) {
     return this.service.assignStudents(id, dto.studentIds);
+  }
+
+  // Xóa sinh viên khỏi lớp (chỉ admin / staff, kiểm tra trong service)
+  @Delete(':id/students/:studentId')
+  removeStudent(@Param('id') id: string, @Param('studentId') studentId: string) {
+    return this.service.removeStudent(id, studentId);
   }
 }

@@ -39,17 +39,18 @@ export class Student {
   @Column({ type: 'nvarchar', length: 255, nullable: true })
   hometown: string | null;
 
+  // Cho phép NULL: sinh viên bị xóa khỏi lớp thì tạm thời không thuộc lớp nào
   @Index('idx_students_class_id')
-  @Column({ name: 'class_id', type: 'bigint' })
-  classId: string;
+  @Column({ name: 'class_id', type: 'bigint', nullable: true })
+  classId: string | null;
 
   @ManyToOne(() => StudentClass, (c) => c.students, {
-    nullable: false,
+    nullable: true,
     onDelete: 'RESTRICT',
     onUpdate: 'CASCADE',
   })
   @JoinColumn({ name: 'class_id' })
-  studentClass: StudentClass;
+  studentClass: StudentClass | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt: Date;

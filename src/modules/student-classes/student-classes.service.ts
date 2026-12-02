@@ -10,6 +10,7 @@ import { DataSource, In, Repository } from 'typeorm';
 import { StudentClass } from '../../entities/student-class.entity';
 import { Student } from '../../entities/student.entity';
 import { AdvisorClasseSection } from '../../entities/advisor-classe-section.entity';
+import { StudentClassHistory } from '../../entities/student-class-history.entity';
 import { CreateStudentClassDto } from './dto/create-student-class.dto';
 import { UpdateStudentClassDto } from './dto/update-student-class.dto';
 import { CurrentScopeService } from '../scope/current-scope.service';
@@ -24,6 +25,8 @@ export class StudentClassesService {
     private readonly studentRepo: Repository<Student>,
     @InjectRepository(AdvisorClasseSection)
     private readonly advisorRepo: Repository<AdvisorClasseSection>,
+    @InjectRepository(StudentClassHistory)
+    private readonly historyRepo: Repository<StudentClassHistory>,
     private readonly ds: DataSource,
     private readonly cur: CurrentScopeService,
   ) {}
@@ -226,6 +229,77 @@ export class StudentClassesService {
     });
   }
 
+  // Dữ liệu để in danh sách lớp (đầy đủ thông tin, lấy các cột có trong entity Student)
+  async getRoster(classId: string) {
+    const cls = await this.findOne(classId);
+    const list: any[] = await this.studentRepo.find({ where: (await this.studentWhere(classId)) as any });
+
+    const pick = (s: any, keys: string[]) => {
+      for (const k of keys) if (s[k] !== undefined && s[k] !== null && s[k] !== '') return s[k];
+      return null;
+    };
+    const day = (v: any): string | null => {
+      if (!v) return null;
+      if (v instanceof Date) {
+        const p = (n: number) => String(n).padStart(2, '0');
+        return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+      }
+      return String(v).slice(0, 10);
+    };
+
+    return {
+      class: {
+        id: String(cls.id), classCode: cls.classCode, className: cls.className,
+        majorName: cls.majorName, academicYear: cls.academicYear,
+      },
+      students: list.map((s) => ({
+        id: String(s.id),
+        studentCode: s.studentCode,
+        fullName: s.fullName,
+        dob: day(pick(s, ['dateOfBirth', 'birthDate', 'dob', 'birthday', 'dayOfBirth'])),
+        gender: pick(s, ['gender', 'sex']),
+        phone: pick(s, ['phone', 'phoneNumber', 'mobile']),
+        email: pick(s, ['email']),
+        hometown: pick(s, ['hometown', 'address']),
+      })),
+    };
+  }
+
+  // Xóa 1 sinh viên khỏi lớp (không xóa sinh viên khỏi hệ thống)
+  async removeStudent(classId: string, studentId: string) {
+    await this.requireStaff();
+    const cls = await this.findOne(classId);
+    if (!/^\d+$/.test(studentId)) throw new BadRequestException('Mã sinh viên không hợp lệ');
+
+    const st = await this.studentRepo.findOneBy({ id: studentId });
+    if (!st || String(st.classId) !== String(classId)) {
+      throw new NotFoundException('Sinh viên không thuộc lớp này');
+    }
+    const col = this.studentRepo.metadata.findColumnWithPropertyName('classId');
+    if (col && !col.isNullable) {
+      throw new BadRequestException(
+        'Sinh viên bắt buộc phải thuộc một lớp. Hãy vào lớp mới và dùng "Chuyển vào lớp" để chuyển sinh viên đi.',
+      );
+    }
+
+    await this.ds.transaction(async (m) => {
+      await m.getRepository(Student).update({ id: studentId } as any, { classId: null } as any);
+      const hist = m.getRepository(StudentClassHistory);
+      await hist.save(
+        hist.create({
+          studentId: String(st.id),
+          studentCode: st.studentCode,
+          studentName: st.fullName,
+          fromClassId: String(cls.id),
+          fromClassCode: cls.classCode,
+          toClassId: null,
+          toClassCode: null,
+        }),
+      );
+    });
+    return { removed: true };
+  }
+
   // Sinh viên của các lớp khác (để chọn chuyển vào lớp này)
   async getAvailableStudents(classId: string) {
     await this.requireStaff();
@@ -233,7 +307,7 @@ export class StudentClassesService {
     const students = await this.studentRepo
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.studentClass', 'c')
-      .where('s.classId != :classId', { classId })
+      .where('(s.classId IS NULL OR s.classId != :classId)', { classId })
       .orderBy('s.fullName', 'ASC')
       .getMany();
 
@@ -245,7 +319,7 @@ export class StudentClassesService {
     }));
   }
 
-  // Chuyển 1 hoặc nhiều sinh viên vào lớp này
+  // Chuyển 1 hoặc nhiều sinh viên vào lớp này (đồng thời ghi lịch sử chuyển lớp)
   async assignStudents(classId: string, studentIds: string[]) {
     await this.requireStaff();
     const cls = await this.findOne(classId);
@@ -258,7 +332,42 @@ export class StudentClassesService {
       throw new NotFoundException('Có sinh viên không tồn tại');
     }
 
-    await this.studentRepo.update({ id: In(studentIds) }, { classId });
-    return { moved: students.length };
+    // Chỉ ghi lịch sử cho sinh viên thực sự đổi lớp
+    const toMove = students.filter((s) => String(s.classId) !== String(classId));
+    const oldIds = [...new Set(toMove.filter((s) => s.classId != null).map((s) => String(s.classId)))];
+    const oldClasses = oldIds.length ? await this.classRepo.findBy({ id: In(oldIds) }) : [];
+    const codeOf = new Map(oldClasses.map((c) => [String(c.id), c.classCode]));
+
+    await this.ds.transaction(async (m) => {
+      await m.getRepository(Student).update({ id: In(studentIds) }, { classId });
+      if (toMove.length) {
+        const hist = m.getRepository(StudentClassHistory);
+        await hist.save(
+          toMove.map((s) =>
+            hist.create({
+              studentId: String(s.id),
+              studentCode: s.studentCode,
+              studentName: s.fullName,
+              fromClassId: s.classId != null ? String(s.classId) : null,
+              fromClassCode: s.classId != null ? codeOf.get(String(s.classId)) ?? null : null,
+              toClassId: String(cls.id),
+              toClassCode: cls.classCode,
+            }),
+          ),
+        );
+      }
+    });
+    return { moved: toMove.length };
+  }
+
+  // Lịch sử chuyển lớp liên quan đến lớp này (vào hoặc rời), mới nhất trước
+  async getHistory(classId: string) {
+    await this.requireStaff();
+    await this.findOne(classId);
+    return this.historyRepo.find({
+      where: [{ fromClassId: classId }, { toClassId: classId }],
+      order: { createdAt: 'DESC', id: 'DESC' },
+      take: 200,
+    });
   }
 }

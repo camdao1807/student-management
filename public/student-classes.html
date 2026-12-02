@@ -86,6 +86,11 @@
       Trạng thái học vụ
     </a>
 
+    <a class="nav-item" href="/announcements.html">
+      <svg viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM16 8a5 5 0 010 8M19 5a9 9 0 010 14"/></svg>
+      Thông báo sinh viên
+    </a>
+
     <div class="nav-title">HỆ THỐNG & CẤU HÌNH</div>
 
     <a class="nav-item" href="/accounts.html">
@@ -221,13 +226,17 @@
       </div>
     </section>
 
+    <!-- Panel này sẽ được JS gắn vào ngay dưới dòng lớp đang chọn -->
     <section class="panel detail">
       <div id="detailEmpty" class="detail-empty">
         Bấm vào một dòng trong bảng để xem sinh viên của lớp và chuyển sinh viên vào lớp.
       </div>
 
       <div id="studentPanel" hidden>
-        <div class="panel-heading"><div><h2 id="panelTitle"></h2></div></div>
+        <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <div><h2 id="panelTitle"></h2></div>
+          <button type="button" class="primary" id="btnPrint">In danh sách lớp</button>
+        </div>
         <div class="two-col">
           <div>
             <h3>Sinh viên trong lớp</h3>
@@ -240,10 +249,25 @@
             <button type="button" id="btnAssign" class="primary full">Chuyển vào lớp</button>
           </div>
         </div>
+
+        <div class="history">
+          <h3>Lịch sử chuyển lớp</h3>
+          <div class="table-scroll">
+            <table class="gr-sub">
+              <thead>
+                <tr><th>Thời gian</th><th>Sinh viên</th><th>Từ lớp</th><th>Sang lớp</th><th>Với lớp này</th></tr>
+              </thead>
+              <tbody id="historyBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <div id="gradePanel" hidden>
-        <div class="panel-heading"><div><h2 id="gradeTitle"></h2><p id="gradeStats" class="muted"></p></div></div>
+        <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <div><h2 id="gradeTitle"></h2><p id="gradeStats" class="muted"></p></div>
+          <button type="button" class="primary" id="btnPrintG">In danh sách lớp</button>
+        </div>
         <p class="muted">Bảng điểm tổng hợp qua các học kỳ, chỉ để xem. Bấm vào một sinh viên để xem điểm từng học phần.</p>
         <div class="table-scroll">
           <table class="report-table">
@@ -273,6 +297,27 @@
       <button type="submit" class="primary">Lưu lớp</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="detailDialog">
+  <div class="cd-wrap">
+    <div class="cd-head">
+      <h2 id="cdTitle">Chi tiết lớp</h2>
+      <div class="cd-actions">
+        <button type="button" id="btnCdPrint">In danh sách lớp</button>
+        <button type="button" class="primary" id="btnCdClose">Đóng</button>
+      </div>
+    </div>
+    <div class="cd-info" id="cdInfo"></div>
+    <div class="cd-table-wrap">
+      <table class="cd-table">
+        <thead>
+          <tr><th>STT</th><th>MSSV</th><th>Họ và tên</th><th>Ngày sinh</th><th>Giới tính</th><th>Điện thoại</th><th>Email</th><th>Quê quán</th></tr>
+        </thead>
+        <tbody id="cdBody"></tbody>
+      </table>
+    </div>
+  </div>
 </dialog>
 
 <script src="/auth.js"></script>
