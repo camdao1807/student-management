@@ -20,7 +20,8 @@
 .panel-head h3 span { color:var(--txt); }
 .link-btn { border:0; background:transparent; color:var(--mut); padding:4px 8px; }
 .link-btn:hover { background:#f2f5fb; }
-.filters { display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr; gap:10px; }
+.filters { display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:10px; }
+.filters select[hidden] { display:none; }
 .search { display:flex; align-items:center; gap:8px; border:1px solid #d6dcea; border-radius:8px; padding:0 10px; background:#fff; color:var(--mut); }
 .search input { border:0; flex:1; padding:9px 0; outline:none; }
 .search:focus-within { border-color:var(--pri); box-shadow:0 0 0 3px #dbe8ff; }
@@ -28,6 +29,17 @@
 .chip { display:inline-flex; align-items:center; gap:6px; background:#e6eeff; color:#1e40af; padding:4px 10px; border-radius:6px; font-weight:600; }
 .chip button { border:0; background:transparent; padding:0; color:inherit; font-size:14px; line-height:1; cursor:pointer; }
 .clear-all { color:var(--pri); cursor:pointer; border:0; background:transparent; padding:0; font-size:12px; font-weight:600; }
+
+/* ===== Tab lọc theo trạng thái (Tất cả / Đang học / Bảo lưu / Đã thôi học / Cựu sinh viên) ===== */
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 12px; border-bottom:1px solid var(--bd); }
+.tab { border:0; background:transparent; padding:10px 14px; font-size:13.5px; font-weight:600; color:var(--mut); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; border-radius:0; }
+.tab:hover { color:var(--pri); background:transparent; }
+.tab.on { color:var(--pri); border-bottom-color:var(--pri); }
+.tab-n { display:inline-block; margin-left:4px; padding:1px 7px; border-radius:999px; background:var(--pri-l); color:var(--pri); font-size:11.5px; }
+.tab-n:empty { display:none; }
+.tab { outline:none; box-shadow:none; }
+.tab:focus { outline:none; box-shadow:none; }
+.tab:focus-visible { outline:2px solid var(--pri); outline-offset:-2px; border-radius:6px; }
 
 /* ===== Bảng ===== */
 .table-card { background:#fff; border:1px solid var(--bd); border-radius:14px; overflow:hidden; }
@@ -72,6 +84,7 @@ input[type=checkbox] { width:16px; height:16px; padding:0; accent-color:var(--pr
 
 /* ===== Modal chi tiết ===== */
 .modal.detail { max-width:560px; width:100%; padding:0; overflow:hidden; }
+.modal.detail h2 { margin:0; padding:22px 28px 0; }
 .modal.detail #detailBody { padding:24px 28px 8px; max-height:70vh; overflow-y:auto; }
 .modal.detail .modal-actions { padding:14px 28px; border-top:1px solid var(--bd); background:#fafbfe; margin:0; }
 

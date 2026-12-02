@@ -92,3 +92,7 @@
 .stu-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:4px; background:#fee2e2; color:#b91c1c; font-size:9px; font-weight:700; vertical-align:middle; }
 .inactive-toggle { display:inline-flex; align-items:center; gap:6px; color:var(--dash-muted); font-size:11px; cursor:pointer; }
 .inactive-toggle[hidden] { display:none; }
+
+/* Thẻ "Vắng có phép": không dùng class metric-employees vì auth.js ẩn class đó với giảng viên */
+.metric-excused .metric-mark { background:#dbeafe; color:#1d4ed8; }
+.metric-excused .badge { background:#dbeafe; color:#1d4ed8; }

@@ -1,13 +1,41 @@
+/* ===== Giao diện panel chi tiết (nhúng sẵn, không cần sửa academic.css) ===== */
+(() => {
+  const st = document.createElement('style');
+  st.textContent = `
+  #detail{min-width:0;max-width:100%;overflow-x:hidden}
+  #detail *{box-sizing:border-box;min-width:0}
+  #detail h4{margin:20px 0 8px}
+  #detail select,#detail input{display:block;width:100%;height:38px;padding:0 10px;font:inherit;font-size:13px;color:inherit;border:1px solid #d6dbe6;border-radius:8px;background:#fff}
+  #detail button{height:38px;padding:0 14px;white-space:nowrap}
+  #detail button.sm{height:28px;padding:0 10px}
+  #detail .assign,#detail .pre-add{display:flex;flex-direction:column;gap:8px;margin-top:8px;grid-template-columns:none}
+  #detail .pre-add-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+  #detail .pre-add-row.st-row{grid-template-columns:1fr auto}
+  #detail .pre{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin:6px 0;border:1px solid #e5e9f2;border-radius:10px;background:#fafbfd}
+  #detail .pre .grow{flex:1 1 140px;font-size:13px;line-height:1.4;word-break:break-word}
+  #detail .pre small{display:block;color:#64748b;font-size:12px}
+  #detail .hint-txt{font-size:12px;color:#64748b;line-height:1.6;margin-bottom:8px;padding:8px 10px;background:#f8fafc;border-radius:8px}
+  #detail .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin-bottom:8px;background:#f8fafc;border-radius:10px}
+  #detail .chain .chip{padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#e0e7ff;color:#3730a3}
+  #detail .chain .chip.t-prior{background:#fef3c7;color:#92400e}
+  #detail .chain .chip.me{background:#2563eb;color:#fff}
+  #detail .chain .arrow{color:#94a3b8}
+  #detail .st-list{max-height:240px;overflow:auto;margin-top:8px}
+  #detail .mut{word-break:break-word}`;
+  document.head.appendChild(st);
+})();
+
 const API = '/courses';
 const CAT = { general: 'Đại cương', foundation: 'Cơ sở ngành', major: 'Chuyên ngành', elective: 'Tự chọn' };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const state = { page: 1, limit: 10, search: '', department: '', category: '', status: '', credits: '' };
 let current = null, courseList = [], editing = null, timer, teach = {};
+let teachOpts = { terms: [], employees: [] };
 
 function toast(msg, ok = true) {
   const t = $('toast'); t.textContent = msg; t.style.background = ok ? '#16a34a' : '#dc2626'; t.style.display = 'block';
-  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), 2800);
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), 3500);
 }
 async function api(url, opt = {}) {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opt });
@@ -25,6 +53,7 @@ async function init() {
   const o = await api(`${API}/options`);
   courseList = o.courses;
   const to = await api('/course-teachings/options');
+  teachOpts = to;
   $('fTerm').innerHTML += to.terms.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join('');
   $('fLecturer').innerHTML += to.employees.map((e) => `<option value="${e.id}">${esc(e.code)} - ${esc(e.name)}</option>`).join('');
   await loadTeach();
@@ -67,36 +96,92 @@ async function showDetail(id) {
   editing = c;
   const used = new Set([c.id, ...c.prerequisites.map((p) => p.courseId)]);
   const w = [['Chuyên cần & Ý thức học tập', c.wAttendance, ''], ['Bài tập / Thực hành Lab', c.wAssignment, 'grn'], ['Thi giữa kỳ', c.wMidterm, 'amb'], ['Thi kết thúc học phần', c.wFinal, 'red']];
+  const tc = teach[c.id] || {};
   $('noSel').style.display = 'none';
   $('detail').style.display = 'block';
   $('detail').innerHTML = `
     <div><span class="tag s-graduated">${esc(c.code)}</span>
       <span class="tag ${c.status === 'active' ? 's-active' : 's-ended'}">${c.status === 'active' ? 'Đang giảng dạy' : 'Ngưng giảng dạy'}</span></div>
     <h2>${esc(c.name)}</h2>
-    <div class="mut">${esc(c.description)}<br>${CAT[c.category]} • ${c.isRequired ? 'Bắt buộc' : 'Tự chọn'} • ${esc(c.department)}<br>${esc(teach[c.id]?.termLabel || 'Chưa có học kỳ')} • GV phụ trách: ${esc(teach[c.id]?.lecturerName || 'Chưa phân công')}</div>
+    <div class="mut">${esc(c.description)}<br>${CAT[c.category]} • ${c.isRequired ? 'Bắt buộc' : 'Tự chọn'} • ${esc(c.department)}<br>${esc(tc.termLabel || 'Chưa có học kỳ')} • GV phụ trách: ${esc(tc.lecturerName || 'Chưa phân công')}</div>
+
+    <h4>Phân công giảng dạy</h4>
+    <div class="assign">
+      <select id="aTerm"><option value="">-- Học kỳ --</option>${teachOpts.terms.map((t) => `<option value="${t.id}" ${tc.termId == t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
+      <select id="aLec"><option value="">-- Giảng viên phụ trách --</option>${teachOpts.employees.map((e) => `<option value="${e.id}" ${tc.lecturerId == e.id ? 'selected' : ''}>${esc(e.code)} - ${esc(e.name)}</option>`).join('')}</select>
+      <button id="btnAssign" class="primary">Lưu phân công</button></div>
+
     <div style="margin-top:10px"><button id="btnEdit">Chỉnh sửa</button>
       <span class="tag ${c.syllabusApproved ? 's-active' : 's-suspended'}" style="margin-left:6px">${c.syllabusApproved ? 'Đề cương đã nghiệm thu' : 'Đề cương chưa nghiệm thu'}</span></div>
+
     <h4>Cơ cấu khối lượng (${c.credits} tín chỉ)</h4>
     <div class="scorebox"><div><b>${c.theoryCredits * 15}</b><span>Tiết lý thuyết</span></div><div><b>${c.practiceCredits * 30}</b><span>Tiết thực hành</span></div><div><b>${c.credits * 30}</b><span>Giờ tự học</span></div></div>
-    <h4>Chuỗi điều kiện ràng buộc</h4>
+
+    <h4>Điều kiện ràng buộc</h4>
+    <div class="hint-txt"><b>Tiên quyết</b>: phải ĐẠT môn này mới được đăng ký <b>${esc(c.code)}</b>.<br>
+      <b>Học trước</b>: phải ĐÃ HỌC môn này (không cần đạt).</div>
+    ${c.prerequisites.length ? `<div class="chain">
+      ${c.prerequisites.map((p) => `<span class="chip t-${p.type}" title="${esc(p.name)}">${esc(p.code)}</span>`).join('')}
+      <span class="arrow">→</span><span class="chip me">${esc(c.code)}</span></div>` : ''}
     ${c.prerequisites.map((p) => `<div class="pre"><span class="tag t-${p.type}">${p.type === 'prerequisite' ? 'TIÊN QUYẾT' : 'HỌC TRƯỚC'}</span>
-      <span class="grow"><b>${esc(p.code)}</b> - ${esc(p.name)}</span><button class="sm" data-rm="${p.id}" title="Gỡ điều kiện">Gỡ</button></div>`).join('') || '<div class="mut">Chưa có điều kiện ràng buộc.</div>'}
-    <div class="pre-add"><select id="preSel"><option value="">-- Chọn môn --</option>${courseList.filter((x) => !used.has(x.id)).map((x) => `<option value="${x.id}">${esc(x.code)} - ${esc(x.name)}</option>`).join('')}</select>
-      <select id="preType"><option value="prerequisite">Tiên quyết</option><option value="prior">Học trước</option></select><button id="btnAddPre">Thêm</button></div>
+      <span class="grow"><b>${esc(p.code)}</b> - ${esc(p.name)}</span><button class="sm" data-rm="${p.id}" title="Gỡ điều kiện">Gỡ</button></div>`).join('') || '<div class="mut">Môn này không yêu cầu điều kiện nào.</div>'}
+    <div class="pre-add">
+      <select id="preSel"><option value="">-- Chọn môn điều kiện --</option>${courseList.filter((x) => !used.has(x.id)).map((x) => `<option value="${x.id}">${esc(x.code)} - ${esc(x.name)}</option>`).join('')}</select>
+      <div class="pre-add-row">
+        <select id="preType"><option value="prerequisite">Tiên quyết</option><option value="prior">Học trước</option></select>
+        <button id="btnAddPre" class="primary">+ Thêm điều kiện</button></div></div>
+
+    <h4>Lớp học phần & sĩ số</h4>
+    <div id="secBox" class="mut">Đang tải...</div>
+    <h4>Sinh viên đăng ký <span id="stCount" class="tag s-graduated">…</span></h4>
+    <div class="assign">
+      <select id="stSec"></select>
+      <div class="pre-add-row st-row"><input id="stCodeAdd" placeholder="Mã sinh viên"><button id="btnAddSt" class="primary">+ Thêm</button></div></div>
+    <div id="stList" class="st-list"></div>
+
     <h4>Cơ cấu điểm đánh giá</h4>
     ${w.map(([n, v, cl]) => `<div class="wrow"><div class="l"><span>${n}</span><b>${v}%</b></div><div class="progress ${cl}"><i style="width:${v}%"></i></div></div>`).join('')}`;
+  loadStudents(c.id);
   load();
+}
+
+async function loadStudents(id) {
+  try {
+    const [secs, list] = await Promise.all([api(`${API}/${id}/sections`), api(`${API}/${id}/students`)]);
+    $('secBox').innerHTML = secs.length ? secs.map((s) => `<div class="pre"><span class="grow"><b>${esc(s.code)}</b>
+        <small>${esc(s.termLabel)} • ${esc(s.lecturerName || 'Chưa có GV')}</small></span>
+        <span class="tag ${s.enrolled >= s.maxStudents ? 's-suspended' : 's-active'}">${s.enrolled}/${s.maxStudents} SV</span></div>`).join('')
+      : 'Chưa có lớp học phần. Hãy chọn học kỳ + giảng viên ở mục "Phân công giảng dạy" rồi bấm Lưu.';
+    $('stSec').innerHTML = secs.length ? secs.map((s) => `<option value="${s.id}">${esc(s.code)} (${s.enrolled}/${s.maxStudents})</option>`).join('') : '<option value="">-- Chưa có lớp --</option>';
+    $('stCount').textContent = `${list.length} sinh viên`;
+    $('stList').innerHTML = list.length ? list.map((s) => `<div class="pre"><span class="grow"><b>${esc(s.code)}</b> - ${esc(s.name)}
+        <small>${esc(s.className || '')} • ${esc(s.sectionCode)}${s.isPassed === null ? '' : s.isPassed ? ' • Đạt' : ' • Chưa đạt'}</small></span>
+        <button class="sm" data-rmst="${s.id}">Gỡ</button></div>`).join('') : '<div class="mut">Chưa có sinh viên nào.</div>';
+  } catch (e) { $('stCount').textContent = '—'; $('stList').innerHTML = `<div class="mut">${esc(e.message)}</div>`; }
 }
 
 $('detail').onclick = async (e) => {
   try {
     if (e.target.id === 'btnEdit') return openModal(editing);
+    if (e.target.id === 'btnAssign') {
+      await api(`/course-teachings/${current}`, { method: 'PATCH', body: JSON.stringify({ termId: $('aTerm').value || null, lecturerId: $('aLec').value || null }) });
+      await loadTeach(); await showDetail(current); return toast('Đã lưu phân công giảng dạy');
+    }
+    if (e.target.id === 'btnAddSt') {
+      const code = $('stCodeAdd').value.trim(); if (!code) return toast('Vui lòng nhập mã sinh viên', false);
+      await api(`${API}/${current}/students`, { method: 'POST', body: JSON.stringify({ studentCode: code, sectionId: +$('stSec').value || null }) });
+      await showDetail(current); return toast('Đã thêm sinh viên');
+    }
+    if (e.target.dataset.rmst) {
+      await api(`${API}/${current}/students/${e.target.dataset.rmst}`, { method: 'DELETE' });
+      await showDetail(current); return toast('Đã gỡ sinh viên');
+    }
     if (e.target.dataset.rm) { await api(`${API}/${current}/prerequisites/${e.target.dataset.rm}`, { method: 'DELETE' }); }
     else if (e.target.id === 'btnAddPre') {
       const id = +$('preSel').value; if (!id) return toast('Vui lòng chọn môn điều kiện', false);
       await api(`${API}/${current}/prerequisites`, { method: 'POST', body: JSON.stringify({ prerequisiteId: id, type: $('preType').value }) });
     } else return;
-    await Promise.all([showDetail(current), loadStats()]); toast('Đã cập nhật điều kiện ràng buộc');
+    await Promise.all([showDetail(current), loadStats()]); toast('Đã cập nhật điều kiện ràng buộc cho ' + editing.code);
   } catch (err) { toast(err.message, false); }
 };
 

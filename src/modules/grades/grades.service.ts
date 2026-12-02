@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { QueryGradeDto } from './dto/query-grade.dto';
 import { UpdateGradeDto } from './dto/update-grade.dto';
@@ -6,8 +6,9 @@ import { EnrollGradeDto } from './dto/enroll-grade.dto';
 import { LockGradeDto } from './dto/lock-grade.dto';
 import { ALL_SCOPE, Scope, ScopeService } from '../scope/scope.service';
 import {
-  DEFAULT_WEIGHTS, FAIL_ATTENDANCE, LETTER_GPA, toLetter, toTermCode, toTermLabel,
+  DEFAULT_WEIGHTS, FAIL_ATTENDANCE, LETTER_GPA, toTermCode, toTermLabel,
 } from './grades.constants';
+import { MAX_ABSENT, TOTAL_SESSIONS, computeGrade, syncAttendanceScores } from './attendance-score';
 
 /**
  * Mô hình dữ liệu:
@@ -29,18 +30,30 @@ const FROM_SHEET = `
 
 const BASE_WHERE = `cs.subject_id = ? AND t.term_code = ? AND s.deleted_at IS NULL`;
 
+// Điểm chuyên cần tính từ điểm danh: chỉ đếm các buổi đã khóa sổ của lớp học phần (alias e = enrollments)
+const LOCKED_SESS = `(SELECT COUNT(*) FROM attendance_sessions ls WHERE ls.section_id = e.section_id AND ls.status = 'locked')`;
+const ATT_COUNT = (cond: string) => `(SELECT COUNT(*) FROM attendances a
+  JOIN attendance_sessions ls ON ls.section_id = e.section_id AND ls.date = a.date AND ls.status = 'locked'
+  WHERE a.enrollment_id = e.id AND ${cond})`;
+
 const ROW_SQL = `
   SELECT g.id, s.id AS studentId, s.student_code AS studentCode, s.full_name AS fullName, s.gender,
          DATE_FORMAT(s.date_of_birth, '%d/%m/%Y') AS dob, c.class_code AS classCode,
          g.attendance_score AS attendance, g.assignment_score AS assignment, g.midterm_score AS midterm,
          g.final_score AS finalExam, g.total_score AS total10, g.letter_grade AS letter,
          ${GPA_CASE} AS gpa4, g.is_locked AS isLocked,
-         (g.attendance_score IS NOT NULL AND g.attendance_score < ${FAIL_ATTENDANCE}) AS banned
+         ${LOCKED_SESS} > 0 AS attAuto,
+         ${ATT_COUNT(`a.status <> 'absent'`)} AS attended,
+         ${ATT_COUNT(`a.status = 'absent'`)} AS absentCnt,
+         (CASE WHEN ${LOCKED_SESS} > 0 THEN ${ATT_COUNT(`a.status = 'absent'`)} > ${MAX_ABSENT}
+               ELSE (g.attendance_score IS NOT NULL AND g.attendance_score < ${FAIL_ATTENDANCE}) END) AS banned
   ${FROM_SHEET}
   JOIN student_classes c ON c.id = s.class_id`;
 
 @Injectable()
 export class GradesService {
+  private readonly log = new Logger(GradesService.name);
+
   constructor(private readonly ds: DataSource, private readonly scope: ScopeService) {}
 
   /** Giảng viên chỉ thấy / nhập điểm ở lớp học phần của HỌC KỲ HIỆN TẠI mình được phân công; admin & staff thấy tất cả. */
@@ -58,6 +71,8 @@ export class GradesService {
     attendance: this.num(r.attendance), assignment: this.num(r.assignment), midterm: this.num(r.midterm),
     finalExam: this.num(r.finalExam), total10: this.num(r.total10), letter: r.letter ?? null,
     gpa4: this.num(r.gpa4), isLocked: !!r.isLocked, banned: !!Number(r.banned),
+    // chuyên cần tự tính từ điểm danh (lớp đã khóa sổ ít nhất một buổi)
+    attendanceAuto: !!Number(r.attAuto), attended: Number(r.attended ?? 0), absent: Number(r.absentCnt ?? 0), totalSessions: TOTAL_SESSIONS,
   });
 
   private termCode(label: string): string {
@@ -122,6 +137,14 @@ export class GradesService {
     const sc = user ? await this.scope.of(user) : ALL_SCOPE;
     const sp = this.scoped(sc);
     await this.ensureRows(q.courseId, this.termCode(q.term), sp); // sinh viên đã đăng ký nhưng chưa có dòng điểm
+    // Cập nhật điểm chuyên cần theo điểm danh mới nhất (dự phòng nếu lúc khóa sổ điểm danh chưa đồng bộ được)
+    try {
+      const secs = await this.ds.query(
+        `SELECT cs.id FROM class_sections cs JOIN terms t ON t.id = cs.term_id
+         WHERE cs.subject_id = ? AND t.term_code = ? AND cs.deleted_at IS NULL${sp.sql}`,
+        [q.courseId, this.termCode(q.term), ...sp.params]);
+      await syncAttendanceScores(this.ds, secs.map((r: any) => Number(r.id)));
+    } catch (e: any) { this.log.warn(`Không đồng bộ được điểm chuyên cần: ${e?.message ?? e}`); }
     const page = q.page ?? 1;
     const limit = q.limit ?? 10;
     const where = [BASE_WHERE + sp.sql];
@@ -196,21 +219,32 @@ export class GradesService {
   async update(id: number, dto: UpdateGradeDto, user?: any) {
     const [g] = await this.ds.query(`SELECT * FROM grades WHERE id = ?`, [id]);
     if (!g) throw new NotFoundException('Không tìm thấy dòng điểm');
+    let isStaff = true;
     if (user) {
       const sc = await this.scope.of(user);
+      isStaff = sc.all;
       if (!sc.all) {
         const [x] = await this.ds.query(`SELECT section_id AS sid FROM enrollments WHERE id = ?`, [g.enrollment_id]);
         if (!x || !sc.currentSectionIds.includes(Number(x.sid))) throw new ForbiddenException('Bạn chỉ được nhập điểm cho lớp học phần học kỳ hiện tại mình phụ trách');
       }
     }
     if (g.is_locked) throw new ConflictException('Sổ điểm đã khóa, không thể sửa điểm');
+    // Lớp đã khóa sổ ít nhất một buổi điểm danh: chuyên cần do hệ thống tính, giảng viên không sửa tay
+    const [att] = await this.ds.query(
+      `SELECT ${LOCKED_SESS} AS lockedSessions, ${ATT_COUNT(`a.status = 'absent'`)} AS absentCnt FROM enrollments e WHERE e.id = ?`,
+      [g.enrollment_id]);
+    const auto = Number(att?.lockedSessions ?? 0) > 0;
+    if (auto && !isStaff && dto.attendance !== undefined) {
+      throw new ConflictException('Điểm chuyên cần được tính tự động từ điểm danh, không thể sửa tay');
+    }
     const pick = (v: number | null | undefined, col: string) => (v !== undefined ? v : this.num(g[col]));
     const v = {
       attendance: pick(dto.attendance, 'attendance_score'), assignment: pick(dto.assignment, 'assignment_score'),
       midterm: pick(dto.midterm, 'midterm_score'), finalExam: pick(dto.finalExam, 'final_score'),
     };
-    const r = this.compute(
-      { a: DEFAULT_WEIGHTS.wAttendance, s: DEFAULT_WEIGHTS.wAssignment, m: DEFAULT_WEIGHTS.wMidterm, f: DEFAULT_WEIGHTS.wFinal }, v);
+    // Lớp có điểm danh: cấm thi khi vắng không phép quá 20% số buổi. Lớp chưa điểm danh: chuyên cần dưới ngưỡng như cũ.
+    const banned = auto ? Number(att.absentCnt) > MAX_ABSENT : v.attendance !== null && v.attendance < FAIL_ATTENDANCE;
+    const r = computeGrade(v, banned);
     const passed = r.letter === null ? null : r.letter === 'F' ? 0 : 1;
     await this.ds.query(
       `UPDATE grades SET attendance_score = ?, assignment_score = ?, midterm_score = ?, final_score = ?,
@@ -218,18 +252,6 @@ export class GradesService {
       [v.attendance, v.assignment, v.midterm, v.finalExam, r.total, r.letter, passed, id]);
     const [row] = await this.ds.query(`${ROW_SQL} WHERE g.id = ?`, [id]);
     return this.mapRow(row);
-  }
-
-  /** TK10 = CC*w1 + BT*w2 + GK*w3 + CK*w4. Chuyên cần < 5.0 → cấm thi, CK tính 0, điểm F. */
-  private compute(w: { a: number; s: number; m: number; f: number },
-                  v: { attendance: number | null; assignment: number | null; midterm: number | null; finalExam: number | null }) {
-    const banned = v.attendance !== null && v.attendance < FAIL_ATTENDANCE;
-    const done = v.attendance !== null && v.assignment !== null && v.midterm !== null && (v.finalExam !== null || banned);
-    if (!done) return { total: null, letter: null, gpa: null };
-    const fin = banned ? 0 : (v.finalExam as number);
-    const total = Math.round(((v.attendance as number) * w.a + (v.assignment as number) * w.s + (v.midterm as number) * w.m + fin * w.f) / 10) / 10;
-    const [letter, gpa] = banned ? ['F', 0] : toLetter(total);
-    return { total, letter, gpa };
   }
 
   /**
