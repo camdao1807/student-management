@@ -115,6 +115,118 @@ export class CoursesService {
     return this.findOne(id);
   }
 
+  // ===================== Lớp học phần & sinh viên của môn =====================
+
+  private termLabel(code?: string) {
+    if (!code) return '';
+    const [y, n] = code.split('-');
+    return `HK${n} • ${y}-${Number(y) + 1}`;
+  }
+
+  /** Các lớp học phần của môn + sĩ số */
+  async sections(id: number) {
+    await this.findOne(id);
+    const rows = await this.ds.query(
+      `SELECT cs.id, cs.section_code AS code, cs.max_students AS maxStudents, t.term_code AS termCode,
+              e.full_name AS lecturerName,
+              (SELECT COUNT(*) FROM enrollments en WHERE en.section_id = cs.id AND en.status = 'enrolled') AS enrolled
+       FROM class_sections cs
+       JOIN subjects s ON s.id = cs.subject_id
+       LEFT JOIN terms t ON t.id = cs.term_id
+       LEFT JOIN employees e ON e.id = cs.employee_id
+       WHERE s.course_id = ? AND s.deleted_at IS NULL AND cs.deleted_at IS NULL
+       ORDER BY cs.term_id DESC, cs.section_code`, [id]);
+    return rows.map((r: any) => ({
+      id: Number(r.id), code: r.code, maxStudents: Number(r.maxStudents), enrolled: Number(r.enrolled),
+      termLabel: this.termLabel(r.termCode), lecturerName: r.lecturerName,
+    }));
+  }
+
+  /** Sinh viên đang đăng ký các lớp học phần của môn */
+  async students(id: number) {
+    await this.findOne(id);
+    const rows = await this.ds.query(
+      `SELECT en.id AS enrollmentId, st.student_code AS code, st.full_name AS name, sc.class_name AS className,
+              cs.section_code AS sectionCode, g.total_score AS totalScore, g.is_passed AS isPassed
+       FROM enrollments en
+       JOIN class_sections cs ON cs.id = en.section_id AND cs.deleted_at IS NULL
+       JOIN subjects s ON s.id = cs.subject_id
+       JOIN students st ON st.id = en.student_id AND st.deleted_at IS NULL
+       LEFT JOIN student_classes sc ON sc.id = st.class_id
+       LEFT JOIN grades g ON g.enrollment_id = en.id
+       WHERE s.course_id = ? AND en.status = 'enrolled'
+       ORDER BY cs.section_code, st.student_code`, [id]);
+    return rows.map((r: any) => ({
+      id: Number(r.enrollmentId), code: r.code, name: r.name, className: r.className, sectionCode: r.sectionCode,
+      totalScore: r.totalScore === null ? null : Number(r.totalScore),
+      isPassed: r.isPassed === null || r.isPassed === undefined ? null : !!r.isPassed,
+    }));
+  }
+
+  /** Thêm sinh viên vào lớp học phần của môn: kiểm tra sĩ số, trùng đăng ký, điều kiện tiên quyết / học trước */
+  async addStudent(id: number, b: any) {
+    await this.findOne(id);
+    const code = String(b?.studentCode ?? '').trim();
+    const sectionId = Number(b?.sectionId);
+    if (!code) throw new BadRequestException('Vui lòng nhập mã sinh viên');
+    if (!sectionId) throw new BadRequestException('Môn này chưa có lớp học phần. Hãy phân công học kỳ và giảng viên trước');
+
+    const [st] = await this.ds.query(`SELECT id, full_name AS name FROM students WHERE student_code = ? AND deleted_at IS NULL`, [code]);
+    if (!st) throw new NotFoundException(`Không tìm thấy sinh viên có mã ${code}`);
+
+    const [sec] = await this.ds.query(
+      `SELECT cs.id, cs.section_code AS code, cs.max_students AS maxStudents, cs.term_id AS termId
+       FROM class_sections cs JOIN subjects s ON s.id = cs.subject_id
+       WHERE cs.id = ? AND s.course_id = ? AND cs.deleted_at IS NULL`, [sectionId, id]);
+    if (!sec) throw new BadRequestException('Lớp học phần không thuộc môn này');
+
+    // Sĩ số
+    const [{ n }] = await this.ds.query(`SELECT COUNT(*) AS n FROM enrollments WHERE section_id = ? AND status = 'enrolled'`, [sectionId]);
+    if (Number(n) >= Number(sec.maxStudents)) throw new ConflictException(`Lớp ${sec.code} đã đủ ${sec.maxStudents} sinh viên`);
+
+    // Đã đăng ký môn này trong cùng học kỳ?
+    const [dup] = await this.ds.query(
+      `SELECT en.id FROM enrollments en JOIN class_sections cs ON cs.id = en.section_id JOIN subjects s ON s.id = cs.subject_id
+       WHERE en.student_id = ? AND s.course_id = ? AND cs.term_id = ? AND en.status = 'enrolled' AND cs.deleted_at IS NULL`,
+      [st.id, id, sec.termId]);
+    if (dup) throw new ConflictException(`${st.name} đã đăng ký môn này trong học kỳ này`);
+
+    // Điều kiện ràng buộc
+    const pres = await this.ds.query(
+      `SELECT p.prerequisite_id AS courseId, p.type, pc.course_code AS code, pc.name
+       FROM course_prerequisites p JOIN courses pc ON pc.id = p.prerequisite_id WHERE p.course_id = ?`, [id]);
+    const missing: string[] = [];
+    for (const p of pres) {
+      const passedOnly = p.type === 'prerequisite';
+      const [ok] = await this.ds.query(
+        `SELECT en.id FROM enrollments en
+         JOIN class_sections cs ON cs.id = en.section_id JOIN subjects s ON s.id = cs.subject_id
+         LEFT JOIN grades g ON g.enrollment_id = en.id
+         WHERE en.student_id = ? AND s.course_id = ? AND en.status = 'enrolled'
+           ${passedOnly ? 'AND g.is_passed = 1' : ''} LIMIT 1`, [st.id, p.courseId]);
+      if (!ok) missing.push(`${p.code} - ${p.name} (${passedOnly ? 'cần ĐẠT' : 'cần ĐÃ HỌC'})`);
+    }
+    if (missing.length) throw new BadRequestException(`${st.name} chưa đủ điều kiện: ${missing.join('; ')}`);
+
+    // Đăng ký lại nếu trước đó đã hủy
+    const [old] = await this.ds.query(`SELECT id FROM enrollments WHERE student_id = ? AND section_id = ?`, [st.id, sectionId]);
+    if (old) await this.ds.query(`UPDATE enrollments SET status = 'enrolled' WHERE id = ?`, [old.id]);
+    else await this.ds.query(`INSERT INTO enrollments (student_id, section_id, status) VALUES (?, ?, 'enrolled')`, [st.id, sectionId]);
+    return { ok: true };
+  }
+
+  /** Gỡ = chuyển đăng ký sang 'dropped' để giữ lịch sử điểm danh / điểm */
+  async removeStudent(id: number, enrollmentId: number) {
+    const [en] = await this.ds.query(
+      `SELECT en.id FROM enrollments en JOIN class_sections cs ON cs.id = en.section_id JOIN subjects s ON s.id = cs.subject_id
+       WHERE en.id = ? AND s.course_id = ?`, [enrollmentId, id]);
+    if (!en) throw new NotFoundException('Không tìm thấy đăng ký');
+    await this.ds.query(`UPDATE enrollments SET status = 'dropped' WHERE id = ?`, [enrollmentId]);
+    return { ok: true };
+  }
+
+  // ===================== Helpers =====================
+
   private defined(o: object) {
     return Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
   }

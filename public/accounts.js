@@ -1,5 +1,9 @@
 const API = '/accounts';
+const STUDENTS_API = '/students';
 const ROLE_LABEL = { student: 'Sinh viên', advisor: 'Giảng viên', staff: 'Nhân viên', admin: 'Quản trị viên' };
+const STUDY_LABEL = { studying: 'Đang học', reserved: 'Bảo lưu', dropped: 'Thôi học', graduated: 'Đã tốt nghiệp' };
+// Tình trạng học tập mà tài khoản nên bị khóa
+const SHOULD_LOCK = ['dropped', 'graduated'];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7,6 +11,7 @@ const fmtDate = (s) => { const d = String(s || '').slice(0, 10); return d ? d.sp
 
 let state = { page: 1, limit: 10, totalPages: 1, total: 0 };
 let rows = [];
+let statusMap = new Map();   // mã sinh viên -> trạng thái học tập hiện tại
 
 async function api(url, options = {}) {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
@@ -28,29 +33,99 @@ function toast(msg, ok = true) {
   toast.timer = setTimeout(() => (t.style.display = 'none'), 3500);
 }
 
-async function load() {
-  const p = new URLSearchParams({ page: state.page, limit: state.limit });
-  if ($('q').value.trim()) p.set('q', $('q').value.trim());
-  if ($('fRole').value) p.set('role', $('fRole').value);
-  if ($('fStatus').value) p.set('status', $('fStatus').value);
+/* ---------- Trạng thái học tập: lấy từ API sinh viên, ghép theo mã sinh viên ---------- */
+async function loadStatusMap() {
+  const m = new Map();
   try {
-    const res = await api(`${API}?${p}`);
-    rows = res.data;
-    state.total = res.meta.total;
-    state.totalPages = res.meta.totalPages;
-    render();
+    let page = 1, total = 1;
+    do {
+      const r = await api(`${STUDENTS_API}?page=${page}&limit=100`);
+      r.data.forEach((s) => m.set(s.studentCode, s.currentStatus));
+      total = r.meta.totalPages || 1;
+      page++;
+    } while (page <= total);
+    statusMap = m;
+  } catch (e) { toast('Không lấy được tình trạng học tập: ' + e.message, false); }
+}
+
+/** Cột + ô lọc "Học tập" chỉ hiện khi đang xem riêng vai trò Sinh viên. */
+function syncStudyUI() {
+  const isStudent = $('fRole').value === 'student';
+  $('tbl').classList.toggle('hide-study', !isStudent);
+  $('fStudentStatus').hidden = !isStudent;
+  $('filters').classList.toggle('three', !isStudent);
+  if (!isStudent) $('fStudentStatus').value = '';
+  return isStudent;
+}
+
+/** Lấy toàn bộ tài khoản sinh viên khớp bộ lọc (dùng khi lọc theo tình trạng học tập). */
+async function fetchAllAccounts(base) {
+  const all = [];
+  let page = 1, total = 1;
+  do {
+    const p = new URLSearchParams(base);
+    p.set('page', page); p.set('limit', 100);
+    const r = await api(`${API}?${p}`);
+    all.push(...r.data);
+    total = r.meta.totalPages || 1;
+    page++;
+  } while (page <= total);
+  return all;
+}
+
+async function load() {
+  const isStudent = syncStudyUI();
+  const base = new URLSearchParams();
+  if ($('q').value.trim()) base.set('q', $('q').value.trim());
+  if ($('fRole').value) base.set('role', $('fRole').value);
+  if ($('fStatus').value) base.set('status', $('fStatus').value);
+  const studyFilter = isStudent ? $('fStudentStatus').value : '';
+
+  try {
+    if (isStudent) await loadStatusMap();
+
+    if (studyFilter) {
+      // Lọc theo tình trạng học tập: lấy hết rồi lọc + phân trang tại trình duyệt
+      const all = await fetchAllAccounts(base);
+      const filtered = all.filter((u) => statusMap.get(u.username) === studyFilter);
+      state.total = filtered.length;
+      state.totalPages = Math.max(1, Math.ceil(filtered.length / state.limit));
+      if (state.page > state.totalPages) state.page = state.totalPages;
+      rows = filtered.slice((state.page - 1) * state.limit, state.page * state.limit);
+    } else {
+      const p = new URLSearchParams(base);
+      p.set('page', state.page); p.set('limit', state.limit);
+      const res = await api(`${API}?${p}`);
+      rows = res.data;
+      state.total = res.meta.total;
+      state.totalPages = res.meta.totalPages;
+    }
+    if (isStudent) rows.forEach((u) => { u.studentStatus = statusMap.get(u.username) ?? null; });
+    render(isStudent);
   } catch (e) { toast(e.message, false); }
 }
 
-function render() {
+function studyCell(u) {
+  const st = u.studentStatus;
+  return st
+    ? `<span class="badge b-${esc(st)}">${esc(STUDY_LABEL[st] || st)}</span>`
+    : '<span class="badge b-none">Chưa có</span>';
+}
+
+function render(isStudent) {
   const me = Auth.user();
   $('tbody').innerHTML = rows.map((u) => {
     const self = me && me.username === u.username;
+    const needLock = isStudent && u.isActive && SHOULD_LOCK.includes(u.studentStatus);
     return `<tr>
       <td><span class="code">${esc(u.username)}</span></td>
       <td>${esc(u.fullName) || '—'}<span class="sub">${esc(u.email || '')}</span></td>
       <td><span class="badge r-${esc(u.role)}">${esc(ROLE_LABEL[u.role] || u.role)}</span></td>
-      <td><span class="badge ${u.isActive ? 's-on' : 's-off'}">${u.isActive ? 'Hoạt động' : 'Đã khóa'}</span></td>
+      <td class="col-study">${isStudent ? studyCell(u) : ''}</td>
+      <td>
+        <span class="badge ${u.isActive ? 's-on' : 's-off'}">${u.isActive ? 'Hoạt động' : 'Đã khóa'}</span>
+        ${needLock ? '<span class="sub warn">Còn hoạt động — nên khóa</span>' : ''}
+      </td>
       <td>${fmtDate(u.createdAt)}</td>
       <td><div class="actions">
         <button class="sm" onclick="resetPwd(${u.id})">Đặt lại MK</button>
@@ -117,6 +192,6 @@ document.querySelectorAll('[data-close]').forEach((b) =>
 
 let timer;
 $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { state.page = 1; load(); }, 350); });
-['fRole', 'fStatus'].forEach((id) => $(id).addEventListener('change', () => { state.page = 1; load(); }));
+['fRole', 'fStatus', 'fStudentStatus'].forEach((id) => $(id).addEventListener('change', () => { state.page = 1; load(); }));
 
 load();

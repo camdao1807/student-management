@@ -9,10 +9,22 @@ const q2 = (o) => { const p = new URLSearchParams(); Object.entries(o).forEach((
 const optSec = (arr, first) => `<option value="">${first}</option>` + arr.map((x) => `<option value="${x.id}" data-lec="${esc(x.lecturerName || '')}">${esc(x.code)} - ${esc(x.name)} (${esc(x.termLabel)})</option>`).join('');
 const opt = (arr, first) => `<option value="">${first}</option>` + arr.map((x) => `<option value="${x.id}">${esc(x.code)} - ${esc(x.name)}</option>`).join('');
 
+const TABS = {
+  emp:  { pane: 'tabLec',  actions: ['btnAddLec'] },
+  cvht: { pane: 'tabCvht', actions: ['btnExport', 'btnAdd'] },
+  sub:  { pane: 'tabSub',  actions: [] },
+};
 function showTab(name) {
+  if (!TABS[name]) name = 'emp';
   document.querySelectorAll('.av-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  $('tabCvht').hidden = name !== 'cvht'; $('tabSub').hidden = name !== 'sub';
-  name === 'sub' ? loadSub() : loadChanges();
+  Object.entries(TABS).forEach(([k, t]) => {
+    $(t.pane).hidden = k !== name;
+    t.actions.forEach((id) => ($(id).hidden = k !== name));
+  });
+  history.replaceState(null, '', '#' + name);          // F5 vẫn giữ đúng tab
+  document.dispatchEvent(new CustomEvent('tabchange', { detail: name }));
+  if (name === 'sub') loadSub();
+  else if (name === 'cvht') loadChanges();
 }
 document.querySelectorAll('.av-tab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
@@ -99,4 +111,4 @@ $('wExport').onclick = () => {
   a.download = `ngay-cong-${workLast.month}-${workLast.year}.csv`; a.click();
 };
 
-loadSubOptions().then(loadChanges);
+loadSubOptions().catch((e) => alert(e.message)).finally(() => showTab(location.hash.slice(1) || 'emp'));

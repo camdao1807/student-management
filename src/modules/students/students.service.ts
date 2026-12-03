@@ -166,6 +166,7 @@ export class StudentsService {
             gender: dto.gender ?? null,
             email: dto.email,
             phone: dto.phone ?? null,
+            hometown: dto.hometown ?? null, // FIX: trước đây thiếu dòng này nên Quê quán không được lưu
             classId: dto.classId,
           }),
         );
@@ -219,7 +220,7 @@ export class StudentsService {
 
     const [rows, total] = await qb
       .orderBy('s.studentCode', 'ASC')
-  .addOrderBy('s.id', 'ASC')   // phụ, để thứ tự ổn định khi trùng
+      .addOrderBy('s.id', 'ASC') // phụ, để thứ tự ổn định khi trùng
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();

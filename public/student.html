@@ -137,7 +137,7 @@
           <input id="q" placeholder="Tìm theo mã SV, họ tên...">
         </div>
         <span id="classFilterBox"></span>
-        <select id="fStatus">
+        <select id="fStatus" hidden>
           <option value="">Trạng thái: Tất cả</option>
           <option value="studying">Đang học</option>
           <option value="reserved">Bảo lưu</option>
@@ -153,6 +153,15 @@
         </select>
       </div>
       <div class="chips" id="chips"></div>
+    </div>
+
+    <!-- Tab theo trạng thái -->
+    <div class="tabs" id="tabs">
+      <button type="button" class="tab on" data-status="">Tất cả <span class="tab-n" id="n-all"></span></button>
+      <button type="button" class="tab" data-status="studying">Đang học <span class="tab-n" id="n-studying"></span></button>
+      <button type="button" class="tab" data-status="reserved">Bảo lưu <span class="tab-n" id="n-reserved"></span></button>
+      <button type="button" class="tab" data-status="dropped">Đã thôi học <span class="tab-n" id="n-dropped"></span></button>
+      <button type="button" class="tab" data-status="graduated">Cựu sinh viên <span class="tab-n" id="n-graduated"></span></button>
     </div>
 
     <!-- Bảng -->
@@ -232,7 +241,7 @@
 
 <!-- Modal chi tiết -->
 <div class="overlay" id="mDetail">
-  <div class="modal">
+  <div class="modal detail">
     <h2>Chi tiết sinh viên</h2>
     <div id="detailBody"></div>
     <div class="modal-actions"><button data-close>Đóng</button></div>

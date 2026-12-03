@@ -6,6 +6,16 @@ const state = { page: 1, limit: 10, search: '', status: '', classId: '' };
 let meta, label = {}, picked = null, current = null, timer, rows = [], loadSeq = 0, selectSeq = 0;
 const checked = new Map(); // id -> { name, status }
 Object.assign(state, { fromDate: '', toDate: '' });
+/** createdAt dạng 'yyyy-mm-dd HH:mm:ss' (hoặc ISO) -> 'HH:mm dd/mm/yyyy' */
+const fmtTime = (s) => {
+  if (!s) return '';
+  let m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s));
+  if (m && !/Z$/.test(String(s))) return `${m[4]}:${m[5]} ${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(s);
+  if (isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
 const tag = (s) => s ? `<span class="tag s-${s}">${esc(label[s] || s)}</span>` : '—';
 
 async function api(url, opt = {}) {
@@ -93,6 +103,17 @@ function resetForm() {
   $('drawer').classList.remove('open');
 }
 
+/** Các dòng lịch sử của 1 sinh viên (mới nhất ở trên). Mỗi lần đổi là một dòng, có giờ thực hiện. */
+const historyItems = (history) => history.map((h, i) => {
+  const prev = history[i + 1];                       // dòng cũ hơn = trạng thái trước đó
+  const when = fmtTime(h.createdAt);
+  return `<li>
+    ${prev ? tag(prev.status) + ' → ' : ''}${tag(h.status)}
+    <br><small class="inline">${when ? '🕒 ' + when + ' • ' : ''}${esc(h.createdBy || 'Không rõ người thực hiện')}</small>
+    <br><small>Hiệu lực từ ${fmt(h.effectiveDate)}</small>
+    ${h.reason ? `<br><small>${esc(h.reason)}</small>` : ''}</li>`;
+}).join('') || '<li class="empty">Chưa có lịch sử</li>';
+
 async function select(id) {
   const seq = ++selectSeq;
   current = id; picked = null; $('btnSave').disabled = true;
@@ -100,24 +121,35 @@ async function select(id) {
   if (seq !== selectSeq) return;
   showForm(
     `<b>${esc(d.student.fullName)}</b><br><small>${esc(d.student.studentCode)} • ${esc(d.student.classCode)}</small><div class="who-status">Hiện tại: ${tag(d.current)}</div>`,
-    d.allowedNext, 'Đây là trạng thái cuối, không thể thay đổi.', d.history[0]?.effectiveDate);
+    d.allowedNext, 'Đây là trạng thái cuối, không thể thay đổi.', d.history.map((h) => h.effectiveDate).sort().pop());
   $('histBox').style.display = '';
-  $('hist').innerHTML = d.history.map((h) => `<li>${tag(h.status)} <small class="inline">${fmt(h.effectiveDate)} • ${esc(h.createdBy || 'Không rõ người thực hiện')}</small>
-    ${h.reason ? `<br><small>${esc(h.reason)}</small>` : ''}</li>`).join('') || '<li class="empty">Chưa có lịch sử</li>';
+  $('hist').innerHTML = historyItems(d.history);
   renderRows();
 }
 
 /** Phiếu đổi hàng loạt: chỉ hiện trạng thái mà MỌI SV đã chọn đều chuyển được. */
-function showBulk() {
-  selectSeq++; current = null;
-  const list = [...checked.values()];
+async function showBulk() {
+  const seq = ++selectSeq; current = null;
+  const entries = [...checked.entries()];           // [id, { name, status, date }]
+  const list = entries.map(([, s]) => s);
   const allowedOf = (s) => (s.status ? meta.transitions[s.status] || [] : ['studying']);
   const allowed = meta.statuses.map((s) => s.value).filter((v) => list.every((st) => allowedOf(st).includes(v)));
   const minDate = list.map((s) => s.date || '').sort().pop();
   showForm(
     `<b>Đã chọn ${list.length} sinh viên</b><br><small>${list.map((s) => esc(s.name)).join(', ')}</small>`,
     allowed, 'Các sinh viên đã chọn không có trạng thái chuyển chung.', minDate);
-  $('histBox').style.display = 'none';
+
+  // Lịch sử từng người (tối đa 8 người để không nặng)
+  $('histBox').style.display = '';
+  $('hist').innerHTML = '<li class="empty">Đang tải lịch sử...</li>';
+  const shown = entries.slice(0, 8);
+  const results = await Promise.all(shown.map(([id]) => api(`${API}/students/${id}/history`).catch(() => null)));
+  if (seq !== selectSeq) return;                    // người dùng đã chọn lại trong lúc chờ
+  $('hist').innerHTML = results.map((d, i) => d
+    ? `<li><b>${esc(d.student.fullName)}</b> <small class="inline">${esc(d.student.studentCode)}</small>
+         <ul style="list-style:none;padding:0;margin:6px 0 0">${historyItems(d.history)}</ul></li>`
+    : `<li class="empty">${esc(shown[i][1].name)}: không tải được lịch sử</li>`).join('')
+    + (entries.length > shown.length ? `<li class="empty">… và ${entries.length - shown.length} sinh viên khác</li>` : '');
 }
 
 function toggle(r, on) {
@@ -126,7 +158,7 @@ function toggle(r, on) {
 }
 
 function afterCheck() {
-  if (checked.size) showBulk(); else resetForm();
+  if (checked.size) showBulk().catch((err) => toast(err.message, false)); else resetForm();
   renderRows();
 }
 
@@ -155,9 +187,11 @@ $('btnSave').onclick = async () => {
   $('btnSave').disabled = true;
   try {
     if (bulk) {
+      const onlyId = checked.size === 1 ? [...checked.keys()][0] : null;
       const { updated } = await api(`${API}/bulk-change`, { method: 'POST', body: JSON.stringify({ ...body, studentIds: [...checked.keys()] }) });
       clearChecked();
       await Promise.all([load(), loadStats()]);
+      if (onlyId) await select(onlyId);               // thấy ngay dòng lịch sử vừa thêm
       toast(`Đã cập nhật ${updated} sinh viên.`);
     } else {
       const id = current;
